@@ -4,6 +4,7 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-11-01",
   "observability": { "enabled": true },
+  "workers_dev": true,
 
   // Static front end (public/). The Worker runs first for the API and file routes.
   "assets": {

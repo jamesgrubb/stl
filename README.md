@@ -1,5 +1,7 @@
 # Spark The Launch — Brand Asset Library
 
+**Live:** https://stl-brand-library.jamesgrubb.workers.dev · upload at `/admin.html`
+
 A brand asset library for logos, video, SVG, PNG, PDFs, fonts, templates and zips. It runs entirely on Cloudflare:
 
 | Piece | What it does |
@@ -84,7 +86,7 @@ Uploaded files are served with `X-Content-Type-Options: nosniff` and a sandboxin
 The brand typeface **Industry** (Fort Foundry) loads from the Adobe Fonts web kit `asv0kqd`
 (`https://use.typekit.net/asv0kqd.css`, linked in `index.html` and `admin.html`). The kit has
 Book 400, Medium 500, Demi 600, Bold 700 and Black 800, and only serves these domains:
-`stl-brand-library.pages.dev`, `*.stl-brand-library.pages.dev` and `localhost`.
+`stl-brand-library.jamesgrubb.workers.dev` and `localhost`.
 **Add any custom domain** at fonts.adobe.com → My Adobe Fonts → Web Projects, or the font
 falls back to Helvetica/Arial there.
 

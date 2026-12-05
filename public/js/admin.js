@@ -495,8 +495,8 @@ $("#edit-dialog").addEventListener("close", async () => {
 
 async function boot() {
   $("#login").hidden = true;
+  meta = await api("/api/meta"); // load before showing the app: the queue needs categories
   $("#app").hidden = false;
-  meta = await api("/api/meta");
   $("#max-size").textContent = fmtBytes(meta.maxUploadBytes);
   $("#default-category").innerHTML += meta.categories.map((c) => `<option value="${c.id}">${esc(c.label)}</option>`).join("");
   loadManage();
