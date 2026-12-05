@@ -14,12 +14,12 @@
   },
 
   // Asset catalogue (titles, tags, categories, sizes).
-  // Create with: npx wrangler d1 create stl-brand-library  -> paste the database_id below.
+  // Created in Western Europe (WEUR); schema 0001_init.sql applied.
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "stl-brand-library",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "9177e836-d50d-41cc-a41c-e4b0722a3247",
       "migrations_dir": "migrations"
     }
   ],
