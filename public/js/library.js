@@ -183,8 +183,8 @@ async function renderBrand() {
   $("#typography").innerHTML = (brand.typography ?? [])
     .map(
       (t) => `<div class="type-specimen">
-        <span class="label">${esc(t.role)} · ${esc(t.family)} · ${esc(t.weights)}</span>
-        <span class="sample" style="font-family:'${esc(t.family)}', var(--font-body)">${esc(t.sample)}</span>
+        <span class="label">${esc(t.role)} · ${esc(t.label ?? t.family)} · ${esc(t.weights)}</span>
+        <span class="sample" style="font-family:'${esc(t.family)}', var(--font-body);font-weight:${Number(t.weight) || 400}">${esc(t.sample)}</span>
       </div>`
     )
     .join("");

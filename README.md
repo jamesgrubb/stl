@@ -79,6 +79,15 @@ npm run dev                      # http://localhost:8787 (local D1 + R2, no Clou
 
 Uploaded files are served with `X-Content-Type-Options: nosniff` and a sandboxing CSP, so an SVG containing script can't run on the library's origin.
 
+## Fonts
+
+The brand typeface **Industry** (Fort Foundry) loads from the Adobe Fonts web kit `asv0kqd`
+(`https://use.typekit.net/asv0kqd.css`, linked in `index.html` and `admin.html`). The kit has
+Book 400, Medium 500, Demi 600, Bold 700 and Black 800, and only serves these domains:
+`stl-brand-library.pages.dev`, `*.stl-brand-library.pages.dev` and `localhost`.
+**Add any custom domain** at fonts.adobe.com → My Adobe Fonts → Web Projects, or the font
+falls back to Helvetica/Arial there.
+
 ## Applying the brand
 
 The current look is a **placeholder**. When the brand guidelines arrive:
