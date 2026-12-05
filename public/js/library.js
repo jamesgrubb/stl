@@ -1,0 +1,313 @@
+import { $, api, copy, esc, fmtBytes, fmtDate, fmtDuration, icon, isInlineImage, KIND_LABELS, previewHtml } from "./common.js";
+
+const state = {
+  q: "",
+  category: "",
+  kind: "",
+  tag: "",
+  sort: "newest",
+  page: 1,
+  bg: localStorage.getItem("previewBg") || "checker",
+  view: "library",
+  asset: "",
+};
+let meta = null;
+let assets = [];
+let pages = 1;
+let reqSeq = 0;
+
+/* ---------- URL <-> state ---------- */
+function readUrl() {
+  const p = new URLSearchParams(location.search);
+  for (const k of ["q", "category", "kind", "tag", "sort", "asset"]) state[k] = p.get(k) ?? (k === "sort" ? "newest" : "");
+  state.view = p.get("view") === "brand" ? "brand" : "library";
+}
+function writeUrl(push = false) {
+  const p = new URLSearchParams();
+  if (state.view === "brand") p.set("view", "brand");
+  for (const k of ["q", "category", "kind", "tag", "asset"]) if (state[k]) p.set(k, state[k]);
+  if (state.sort !== "newest") p.set("sort", state.sort);
+  const url = `${location.pathname}${p.size ? "?" + p : ""}`;
+  history[push ? "pushState" : "replaceState"](null, "", url);
+}
+
+/* ---------- Filters ---------- */
+function renderFilters() {
+  const cats = [{ id: "", label: "All assets", count: meta.totals.n }, ...meta.categories.filter((c) => c.count > 0)];
+  $("#categories").innerHTML = cats
+    .map((c) => `<button class="filter" data-category="${esc(c.id)}" aria-pressed="${state.category === c.id}">${esc(c.label)}<span class="count">${c.count}</span></button>`)
+    .join("");
+
+  const kinds = [{ kind: "", n: meta.totals.n }, ...meta.kinds.sort((a, b) => b.n - a.n)];
+  $("#kinds").innerHTML = kinds
+    .map((k) => `<button class="filter" data-kind="${esc(k.kind)}" aria-pressed="${state.kind === k.kind}">${esc(k.kind ? KIND_LABELS[k.kind] ?? k.kind : "Any type")}<span class="count">${k.n}</span></button>`)
+    .join("");
+
+  $("#tags-group").hidden = meta.tags.length === 0;
+  $("#tags").innerHTML = meta.tags
+    .map((t) => `<button class="tag" data-tag="${esc(t.tag)}" aria-pressed="${state.tag === t.tag}">#${esc(t.tag)}</button>`)
+    .join("");
+
+  $("#stats").textContent = meta.totals.n ? `${meta.totals.n} assets · ${fmtBytes(meta.totals.bytes)}` : "";
+}
+
+/* ---------- Grid ---------- */
+async function load({ append = false } = {}) {
+  const seq = ++reqSeq;
+  const p = new URLSearchParams({ sort: state.sort, page: String(state.page), limit: "48" });
+  for (const k of ["q", "category", "kind", "tag"]) if (state[k]) p.set(k, state[k]);
+  const data = await api(`/api/assets?${p}`);
+  if (seq !== reqSeq) return; // a newer search started
+  assets = append ? [...assets, ...data.assets] : data.assets;
+  pages = data.pages;
+  $("#result-count").textContent = `${data.total} ${data.total === 1 ? "asset" : "assets"}`;
+  renderGrid();
+}
+
+function renderGrid() {
+  const grid = $("#grid");
+  if (!assets.length) {
+    const filtered = state.q || state.category || state.kind || state.tag;
+    grid.innerHTML = `<div class="empty" style="grid-column:1/-1"><strong>${filtered ? "Nothing matches" : "No assets yet"}</strong>${
+      filtered ? "Try a different search or clear the filters." : 'Add the first files from the <a href="/admin.html">upload page</a>.'
+    }</div>`;
+  } else {
+    grid.innerHTML = assets
+      .map(
+        (a) => `<button class="card" data-id="${esc(a.id)}">
+          ${previewHtml(a, { bg: state.bg })}
+          <span class="body">
+            <span class="title">${esc(a.title)}</span>
+            <span class="meta"><span class="badge ext-${esc(a.extension)}">${esc(a.extension || a.kind)}</span>${fmtBytes(a.sizeBytes)}${
+              a.width ? ` · ${a.width}×${a.height}` : ""
+            }${a.durationSeconds ? ` · ${fmtDuration(a.durationSeconds)}` : ""}</span>
+          </span>
+        </button>`
+      )
+      .join("");
+  }
+  $("#more").hidden = state.page >= pages;
+}
+
+/* ---------- Detail drawer ---------- */
+function stageHtml(a) {
+  const bg = a.kind === "video" ? "dark" : state.bg;
+  if (a.kind === "video")
+    return `<div class="preview stage dark"><video src="${esc(a.url)}" controls playsinline preload="metadata" ${a.thumbUrl ? `poster="${esc(a.thumbUrl)}"` : ""}></video></div>`;
+  if (a.kind === "audio") return `<div class="preview stage ${bg}"><audio src="${esc(a.url)}" controls preload="metadata"></audio></div>`;
+  if (isInlineImage(a) || a.thumbUrl)
+    return `<div class="preview stage ${bg}" id="stage"><img src="${esc(isInlineImage(a) ? a.url : a.thumbUrl)}" alt="${esc(a.title)}"></div>`;
+  return `<div class="stage">${previewHtml(a, { bg })}</div>`;
+}
+
+async function openAsset(id, { push = true } = {}) {
+  let a = assets.find((x) => x.id === id);
+  if (!a) {
+    try {
+      a = await api(`/api/assets/${encodeURIComponent(id)}`);
+    } catch {
+      return closeAsset();
+    }
+  }
+  state.asset = id;
+  writeUrl(push);
+  const abs = new URL(a.url, location.origin).href;
+  $("#drawer-root").innerHTML = `
+    <div class="drawer-backdrop" data-close></div>
+    <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+      <header>
+        <span class="badge ext-${esc(a.extension)}">${esc(a.extension || a.kind)}</span>
+        <h2 id="drawer-title">${esc(a.title)}</h2>
+        <button class="icon-btn" data-close aria-label="Close">${icon("close", 20)}</button>
+      </header>
+      ${stageHtml(a)}
+      <div class="content">
+        <div class="actions">
+          <a class="btn primary" href="${esc(a.downloadUrl)}" download>${icon("download")} Download ${esc(a.extension.toUpperCase())} · ${fmtBytes(a.sizeBytes)}</a>
+          <button class="btn" data-copy="${esc(abs)}">${icon("link")} Copy link</button>
+          <a class="btn" href="${esc(a.url)}" target="_blank" rel="noopener">${icon("open")} Open</a>
+          ${
+            a.kind !== "video" && a.kind !== "audio" && (isInlineImage(a) || a.thumbUrl)
+              ? `<div class="seg" role="group" aria-label="Preview background">${["checker", "light", "dark"]
+                  .map((b) => `<button type="button" data-stage-bg="${b}" aria-pressed="${state.bg === b}">${b === "checker" ? "Transparent" : b[0].toUpperCase() + b.slice(1)}</button>`)
+                  .join("")}</div>`
+              : ""
+          }
+        </div>
+        ${a.description ? `<p class="desc">${esc(a.description)}</p>` : ""}
+        ${a.tags.length ? `<div class="tags">${a.tags.map((t) => `<a class="tag" href="/?tag=${encodeURIComponent(t)}" data-tag-link="${esc(t)}">#${esc(t)}</a>`).join("")}</div>` : ""}
+        <dl class="specs">
+          <dt>File</dt><dd>${esc(a.fileName)}</dd>
+          <dt>Type</dt><dd>${esc(a.mimeType)}</dd>
+          <dt>Size</dt><dd>${fmtBytes(a.sizeBytes)}</dd>
+          ${a.width ? `<dt>Dimensions</dt><dd>${a.width} × ${a.height} px</dd>` : ""}
+          ${a.durationSeconds ? `<dt>Duration</dt><dd>${fmtDuration(a.durationSeconds)}</dd>` : ""}
+          <dt>Category</dt><dd>${esc(meta?.categories.find((c) => c.id === a.category)?.label ?? a.category)}</dd>
+          <dt>Added</dt><dd>${fmtDate(a.createdAt)}</dd>
+        </dl>
+      </div>
+    </aside>`;
+  $("#drawer-root [data-close]:not(.drawer-backdrop)").focus();
+  document.body.style.overflow = "hidden";
+}
+
+function closeAsset({ push = true } = {}) {
+  if (!state.asset && !$("#drawer-root").innerHTML) return;
+  $("#drawer-root").querySelector("video")?.pause();
+  $("#drawer-root").innerHTML = "";
+  document.body.style.overflow = "";
+  const id = state.asset;
+  state.asset = "";
+  if (push) writeUrl(true);
+  document.querySelector(`.card[data-id="${CSS.escape(id)}"]`)?.focus();
+}
+
+/* ---------- Brand basics ---------- */
+async function renderBrand() {
+  const brand = await fetch("/brand/brand.json").then((r) => r.json());
+  if (brand.tagline) $("#tagline").textContent = brand.tagline;
+  $("#swatches").innerHTML = (brand.colours ?? [])
+    .map(
+      (c) => `<div class="swatch">
+        <div class="chip" style="background:${esc(c.hex)};color:${contrastText(c.hex)}">${esc(c.role ?? "")}</div>
+        <div class="info">
+          <strong>${esc(c.name)}</strong>
+          ${["hex", "rgb", "cmyk", "pantone"]
+            .filter((k) => c[k])
+            .map((k) => `<span class="code"><span>${k.toUpperCase()}</span><button data-copy="${esc(c[k])}" title="Copy ${k}">${esc(c[k])}</button></span>`)
+            .join("")}
+        </div>
+      </div>`
+    )
+    .join("");
+  $("#typography").innerHTML = (brand.typography ?? [])
+    .map(
+      (t) => `<div class="type-specimen">
+        <span class="label">${esc(t.role)} · ${esc(t.family)} · ${esc(t.weights)}</span>
+        <span class="sample" style="font-family:'${esc(t.family)}', var(--font-body)">${esc(t.sample)}</span>
+      </div>`
+    )
+    .join("");
+}
+
+function contrastText(hex) {
+  const n = parseInt(hex.replace("#", ""), 16);
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  return 0.299 * r + 0.587 * g + 0.114 * b > 150 ? "#111" : "#fff";
+}
+
+function showView() {
+  $("#library-view").hidden = state.view !== "library";
+  $("#brand-view").hidden = state.view !== "brand";
+  $("#search-wrap").hidden = state.view !== "library";
+  document.querySelectorAll(".nav a[data-view]").forEach((a) => {
+    a.toggleAttribute("aria-current", a.dataset.view === state.view);
+    if (a.dataset.view === state.view) a.setAttribute("aria-current", "page");
+  });
+}
+
+/* ---------- Events ---------- */
+function setFilter(key, value) {
+  state[key] = state[key] === value && key === "tag" ? "" : value;
+  state.page = 1;
+  writeUrl(true);
+  renderFilters();
+  load();
+}
+
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("button, a");
+  if (!t) return;
+  if (t.dataset.category !== undefined) return setFilter("category", t.dataset.category);
+  if (t.dataset.kind !== undefined) return setFilter("kind", t.dataset.kind);
+  if (t.dataset.tag !== undefined) return setFilter("tag", t.dataset.tag);
+  if (t.dataset.tagLink) {
+    e.preventDefault();
+    closeAsset({ push: false });
+    return setFilter("tag", t.dataset.tagLink);
+  }
+  if (t.classList.contains("card")) return openAsset(t.dataset.id);
+  if (t.hasAttribute("data-close")) return closeAsset();
+  if (t.dataset.copy) return copy(t.dataset.copy);
+  if (t.dataset.bg) return setBg(t.dataset.bg);
+  if (t.dataset.stageBg) {
+    setBg(t.dataset.stageBg);
+    const stage = $("#stage");
+    if (stage) stage.className = `preview stage ${state.bg}`;
+    document.querySelectorAll("[data-stage-bg]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.stageBg === state.bg));
+  }
+  if (t.dataset.view) {
+    e.preventDefault();
+    state.view = t.dataset.view;
+    writeUrl(true);
+    showView();
+  }
+});
+
+$("#drawer-root").addEventListener("click", (e) => {
+  if (e.target.classList.contains("drawer-backdrop")) closeAsset();
+});
+
+function setBg(bg) {
+  state.bg = bg;
+  localStorage.setItem("previewBg", bg);
+  document.querySelectorAll("#bg-toggle button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.bg === bg));
+  renderGrid();
+}
+
+let searchTimer;
+$("#q").addEventListener("input", (e) => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    state.q = e.target.value.trim();
+    state.page = 1;
+    writeUrl();
+    load();
+  }, 200);
+});
+
+$("#sort").addEventListener("change", (e) => {
+  state.sort = e.target.value;
+  state.page = 1;
+  writeUrl();
+  load();
+});
+
+$("#more").addEventListener("click", () => {
+  state.page++;
+  load({ append: true });
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && state.asset) closeAsset();
+  if (e.key === "/" && document.activeElement?.tagName !== "INPUT") {
+    e.preventDefault();
+    $("#q").focus();
+  }
+});
+
+window.addEventListener("popstate", () => {
+  readUrl();
+  syncControls();
+  showView();
+  renderFilters();
+  load();
+  state.asset ? openAsset(state.asset, { push: false }) : closeAsset({ push: false });
+});
+
+function syncControls() {
+  $("#q").value = state.q;
+  $("#sort").value = state.sort;
+  document.querySelectorAll("#bg-toggle button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.bg === state.bg));
+}
+
+/* ---------- Boot ---------- */
+$("#search-icon").outerHTML = icon("search", 20);
+readUrl();
+syncControls();
+showView();
+renderBrand().catch(() => {});
+meta = await api("/api/meta");
+renderFilters();
+await load();
+if (state.asset) openAsset(state.asset, { push: false });

@@ -1,0 +1,15 @@
+{
+  "_note": "PLACEHOLDER brand basics shown on the Brand tab. Replace with the real Spark The Launch values.",
+  "name": "Spark The Launch",
+  "tagline": "Every logo, film, graphic and template in one place.",
+  "colours": [
+    { "name": "Launch Orange", "hex": "#FF5A1F", "rgb": "255 90 31", "cmyk": "0 75 95 0", "pantone": "TBC", "role": "Primary" },
+    { "name": "Spark Yellow", "hex": "#FFC23D", "rgb": "255 194 61", "cmyk": "0 25 85 0", "pantone": "TBC", "role": "Secondary" },
+    { "name": "Night Ink", "hex": "#0E0F13", "rgb": "14 15 19", "cmyk": "70 60 50 90", "pantone": "TBC", "role": "Neutral" },
+    { "name": "Paper", "hex": "#F5F3EE", "rgb": "245 243 238", "cmyk": "3 3 6 0", "pantone": "TBC", "role": "Neutral" }
+  ],
+  "typography": [
+    { "role": "Display", "family": "Inter Tight", "weights": "800", "sample": "Ready for lift-off." },
+    { "role": "Body", "family": "Inter", "weights": "400 / 600", "sample": "Clear, confident copy that gets out of the way." }
+  ]
+}

@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Spark The Launch — Brand Library</title>
+  <meta name="description" content="Official Spark The Launch logos, imagery, video and templates.">
+  <link rel="icon" href="/brand/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/theme.css">
+  <link rel="stylesheet" href="/css/app.css">
+  <script type="module" src="/js/library.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brandmark" href="/">
+      <img src="/brand/logo.svg" alt="">
+      <span>Spark The Launch <small>Brand Library</small></span>
+    </a>
+    <nav class="nav" aria-label="Sections">
+      <a href="/" data-view="library">Assets</a>
+      <a href="/?view=brand" data-view="brand">Brand basics</a>
+      <a href="/admin.html">Upload</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <h1>The <span class="glow">launch kit</span>.</h1>
+      <p id="tagline">Every logo, film, graphic and template in one place.</p>
+      <div class="search" id="search-wrap">
+        <span id="search-icon"></span>
+        <label class="sr-only" for="q">Search assets</label>
+        <input id="q" type="search" placeholder="Search logos, videos, tags…" autocomplete="off">
+      </div>
+      <div class="stats" id="stats"></div>
+    </section>
+
+    <section class="library" id="library-view">
+      <aside class="filters" aria-label="Filters">
+        <div class="group">
+          <h2>Category</h2>
+          <div class="filter-list" id="categories"></div>
+        </div>
+        <div class="group">
+          <h2>File type</h2>
+          <div class="filter-list" id="kinds"></div>
+        </div>
+        <div class="group" id="tags-group" hidden>
+          <h2>Tags</h2>
+          <div class="tags" id="tags"></div>
+        </div>
+      </aside>
+
+      <div>
+        <div class="toolbar">
+          <span class="result-count" id="result-count" aria-live="polite"></span>
+          <div class="seg" role="group" aria-label="Preview background" id="bg-toggle">
+            <button type="button" data-bg="checker" aria-pressed="true">Transparent</button>
+            <button type="button" data-bg="light" aria-pressed="false">Light</button>
+            <button type="button" data-bg="dark" aria-pressed="false">Dark</button>
+          </div>
+          <label class="sr-only" for="sort">Sort</label>
+          <select id="sort" class="select">
+            <option value="newest">Newest</option>
+            <option value="oldest">Oldest</option>
+            <option value="name">Name A–Z</option>
+            <option value="size">Largest</option>
+          </select>
+        </div>
+        <div class="grid" id="grid"></div>
+        <div class="more"><button class="btn" id="more" hidden>Load more</button></div>
+      </div>
+    </section>
+
+    <section class="brand-page" id="brand-view" hidden>
+      <div>
+        <h2>Colour</h2>
+        <div class="swatches" id="swatches"></div>
+      </div>
+      <div>
+        <h2>Typography</h2>
+        <div style="display:grid;gap:16px" id="typography"></div>
+      </div>
+    </section>
+  </main>
+
+  <div id="drawer-root"></div>
+</body>
+</html>

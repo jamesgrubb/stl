@@ -1,0 +1,41 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "stl-brand-library",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "observability": { "enabled": true },
+
+  // Static front end (public/). The Worker runs first for the API and file routes.
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/files/*"]
+  },
+
+  // Asset catalogue (titles, tags, categories, sizes).
+  // Create with: npx wrangler d1 create stl-brand-library  -> paste the database_id below.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "stl-brand-library",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+
+  // The files themselves (video, SVG, PNG, PDF, fonts, zips ...).
+  // Create with: npx wrangler r2 bucket create stl-brand-assets
+  "r2_buckets": [
+    { "binding": "BUCKET", "bucket_name": "stl-brand-assets" }
+  ],
+
+  "vars": {
+    "LIBRARY_NAME": "Spark The Launch — Brand Library",
+    // Largest single file accepted, in bytes (default 20 GB).
+    "MAX_UPLOAD_BYTES": "21474836480"
+  },
+
+  // Hourly sweep that aborts uploads abandoned for more than 24 hours.
+  "triggers": { "crons": ["17 * * * *"] }
+}

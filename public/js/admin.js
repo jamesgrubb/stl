@@ -1,0 +1,506 @@
+import { $, api, esc, fmtBytes, fmtDate, previewHtml, toast } from "./common.js";
+
+const PARALLEL_PARTS = 4; // chunks in flight per file
+const PART_RETRIES = 4;
+
+let token = sessionStorage.getItem("adminToken") || "";
+let meta = null;
+const queue = []; // { id, file, title, category, tags, status, progress, thumb, dims, assetId, xhrs:Set, cancelled }
+let running = false;
+
+/* ------------------------------------------------------------------ */
+/* Sign-in                                                             */
+/* ------------------------------------------------------------------ */
+
+async function checkToken(t) {
+  try {
+    await api("/api/admin/check", { token: t });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+$("#login").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const t = $("#token").value.trim();
+  if (await checkToken(t)) {
+    token = t;
+    sessionStorage.setItem("adminToken", t);
+    boot();
+  } else {
+    $("#login-error").textContent = "That token was not accepted.";
+    $("#login-error").hidden = false;
+  }
+});
+
+$("#sign-out").addEventListener("click", () => {
+  sessionStorage.removeItem("adminToken");
+  location.reload();
+});
+
+/* ------------------------------------------------------------------ */
+/* Queue                                                               */
+/* ------------------------------------------------------------------ */
+
+const dz = $("#dropzone");
+dz.addEventListener("click", () => $("#file-input").click());
+dz.addEventListener("keydown", (e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), $("#file-input").click()));
+dz.addEventListener("dragover", (e) => (e.preventDefault(), dz.classList.add("over")));
+dz.addEventListener("dragleave", () => dz.classList.remove("over"));
+dz.addEventListener("drop", (e) => {
+  e.preventDefault();
+  dz.classList.remove("over");
+  addFiles(e.dataTransfer.files);
+});
+$("#file-input").addEventListener("change", (e) => {
+  addFiles(e.target.files);
+  e.target.value = "";
+});
+// Keep the tab from navigating away if a file is dropped outside the zone.
+window.addEventListener("dragover", (e) => e.preventDefault());
+window.addEventListener("drop", (e) => e.preventDefault());
+
+function addFiles(list) {
+  for (const file of list) {
+    if (file.size === 0) continue;
+    if (meta && file.size > meta.maxUploadBytes) {
+      toast(`${file.name} is over the ${fmtBytes(meta.maxUploadBytes)} limit`);
+      continue;
+    }
+    const item = {
+      id: crypto.randomUUID(),
+      file,
+      title: titleFromName(file.name),
+      category: $("#default-category").value,
+      tags: $("#default-tags").value,
+      description: "",
+      status: "queued",
+      progress: 0,
+      xhrs: new Set(),
+    };
+    queue.push(item);
+    probe(item).then(() => renderItem(item));
+  }
+  renderQueue();
+}
+
+function titleFromName(n) {
+  const b = n.replace(/\.[^.]+$/, "").replace(/[_\-]+/g, " ").trim();
+  return b ? b[0].toUpperCase() + b.slice(1) : n;
+}
+
+function renderQueue() {
+  $("#queue").innerHTML = queue.map((i) => `<div class="qitem" id="q-${i.id}"></div>`).join("");
+  queue.forEach(renderItem);
+  $("#queue-actions").hidden = queue.length === 0;
+  $("#start").disabled = running || !queue.some((i) => i.status === "queued" || i.status === "error");
+}
+
+function renderItem(item) {
+  const el = document.getElementById(`q-${item.id}`);
+  if (!el) return;
+  const editable = item.status === "queued" || item.status === "error";
+  const ext = item.file.name.split(".").pop().toLowerCase();
+  const previewSrc = item.thumbUrl || null;
+  el.className = `qitem ${item.status === "done" ? "done" : ""} ${item.status === "error" ? "error" : ""}`;
+  el.innerHTML = `
+    ${
+      previewSrc
+        ? `<div class="preview checker"><img src="${previewSrc}" alt=""></div>`
+        : previewHtml({ kind: "other", extension: ext, sizeBytes: item.file.size }, { bg: "dark" })
+    }
+    <div>
+      <div class="fields">
+        <input class="input" aria-label="Title" data-f="title" value="${esc(item.title)}" ${editable ? "" : "disabled"}>
+        <select class="input" aria-label="Category" data-f="category" ${editable ? "" : "disabled"}>
+          <option value="">Auto-detect</option>
+          ${meta.categories.map((c) => `<option value="${c.id}" ${c.id === item.category ? "selected" : ""}>${esc(c.label)}</option>`).join("")}
+        </select>
+        <input class="input" aria-label="Tags" placeholder="tags, comma, separated" data-f="tags" value="${esc(item.tags)}" ${editable ? "" : "disabled"}>
+      </div>
+      <div class="status">
+        <span>${esc(item.file.name)} · ${fmtBytes(item.file.size)}${item.dims?.width ? ` · ${item.dims.width}×${item.dims.height}` : ""}</span>
+        <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(item.progress * 100)}"><div style="width:${item.progress * 100}%"></div></div>
+        <span data-status>${statusText(item)}</span>
+      </div>
+    </div>
+    <div>
+      ${
+        item.status === "uploading"
+          ? `<button class="btn small" data-cancel="${item.id}">Cancel</button>`
+          : item.status === "done"
+          ? `<a class="btn small" href="/?asset=${item.assetId}">View</a>`
+          : `<button class="btn small danger" data-remove="${item.id}">Remove</button>`
+      }
+    </div>`;
+}
+
+function statusText(i) {
+  if (i.status === "uploading") return `${Math.round(i.progress * 100)}%${i.rate ? ` · ${fmtBytes(i.rate)}/s` : ""}`;
+  if (i.status === "done") return "Uploaded";
+  if (i.status === "error") return i.error || "Failed";
+  if (i.status === "cancelled") return "Cancelled";
+  return "Ready";
+}
+
+function updateProgress(item) {
+  const el = document.getElementById(`q-${item.id}`);
+  if (!el) return;
+  const bar = el.querySelector(".progress");
+  bar.firstElementChild.style.width = `${item.progress * 100}%`;
+  bar.setAttribute("aria-valuenow", Math.round(item.progress * 100));
+  el.querySelector("[data-status]").textContent = statusText(item);
+}
+
+$("#queue").addEventListener("input", (e) => {
+  const f = e.target.dataset.f;
+  if (!f) return;
+  const item = queue.find((i) => `q-${i.id}` === e.target.closest(".qitem").id);
+  if (item) item[f] = e.target.value;
+});
+
+$("#queue").addEventListener("click", async (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  if (b.dataset.remove) {
+    const idx = queue.findIndex((i) => i.id === b.dataset.remove);
+    if (idx > -1) {
+      if (queue[idx].thumbUrl) URL.revokeObjectURL(queue[idx].thumbUrl);
+      queue.splice(idx, 1);
+    }
+    renderQueue();
+  }
+  if (b.dataset.cancel) {
+    const item = queue.find((i) => i.id === b.dataset.cancel);
+    if (item) await cancel(item);
+  }
+});
+
+$("#clear-done").addEventListener("click", () => {
+  for (let i = queue.length - 1; i >= 0; i--) if (["done", "cancelled"].includes(queue[i].status)) queue.splice(i, 1);
+  renderQueue();
+});
+
+$("#start").addEventListener("click", runQueue);
+
+window.addEventListener("beforeunload", (e) => {
+  if (running) e.preventDefault();
+});
+
+/* ------------------------------------------------------------------ */
+/* Upload                                                              */
+/* ------------------------------------------------------------------ */
+
+async function runQueue() {
+  if (running) return;
+  running = true;
+  renderQueue();
+  for (const item of queue) {
+    if (item.status !== "queued" && item.status !== "error") continue;
+    try {
+      await uploadOne(item);
+    } catch (err) {
+      if (item.status !== "cancelled") {
+        item.status = "error";
+        item.error = err.message;
+        console.error(err);
+        // Drop the half-finished upload so a retry starts clean.
+        if (item.assetId) api(`/api/admin/uploads/${item.assetId}`, { method: "DELETE", token }).catch(() => {});
+        item.assetId = null;
+      }
+    }
+    renderItem(item);
+  }
+  running = false;
+  renderQueue();
+  loadManage();
+}
+
+async function uploadOne(item) {
+  item.status = "uploading";
+  item.cancelled = false;
+  item.progress = 0;
+  item.error = "";
+  renderItem(item);
+
+  const { file } = item;
+  const init = await api("/api/admin/uploads", {
+    method: "POST",
+    token,
+    body: {
+      fileName: file.name,
+      mimeType: file.type,
+      size: file.size,
+      title: item.title,
+      category: item.category || undefined,
+      tags: item.tags,
+      width: item.dims?.width,
+      height: item.dims?.height,
+      durationSeconds: item.dims?.duration,
+    },
+  });
+  item.assetId = init.id;
+
+  const loaded = new Map(); // partNumber -> bytes sent
+  const parts = [];
+  const pending = Array.from({ length: init.partCount }, (_, i) => i + 1);
+  const started = performance.now();
+
+  const tick = () => {
+    const sent = [...loaded.values()].reduce((a, b) => a + b, 0);
+    item.progress = Math.min(0.999, sent / file.size);
+    item.rate = sent / ((performance.now() - started) / 1000);
+    updateProgress(item);
+  };
+
+  async function worker() {
+    while (pending.length && !item.cancelled) {
+      const n = pending.shift();
+      const blob = file.slice((n - 1) * init.partSize, n * init.partSize);
+      for (let attempt = 1; ; attempt++) {
+        try {
+          const res = await putPart(item, `/api/admin/uploads/${init.id}/parts/${n}`, blob, (b) => {
+            loaded.set(n, b);
+            tick();
+          });
+          parts.push(res);
+          loaded.set(n, blob.size);
+          tick();
+          break;
+        } catch (err) {
+          if (item.cancelled || attempt >= PART_RETRIES || err.status === 401 || err.status === 404) throw err;
+          loaded.set(n, 0);
+          await new Promise((r) => setTimeout(r, 1000 * 2 ** attempt));
+        }
+      }
+    }
+  }
+
+  await Promise.all(Array.from({ length: Math.min(PARALLEL_PARTS, init.partCount) }, worker));
+  if (item.cancelled) throw new Error("Cancelled");
+
+  await api(`/api/admin/uploads/${init.id}/complete`, { method: "POST", token, body: { parts } });
+
+  if (item.thumbBlob) {
+    try {
+      await api(`/api/admin/assets/${init.id}/thumbnail`, { method: "PUT", token, body: item.thumbBlob, headers: { "Content-Type": item.thumbBlob.type } });
+    } catch (e) {
+      console.warn("Thumbnail upload failed", e);
+    }
+  }
+  item.progress = 1;
+  item.status = "done";
+}
+
+function putPart(item, url, blob, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    item.xhrs.add(xhr);
+    xhr.open("PUT", url);
+    xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+    xhr.upload.onprogress = (e) => onProgress(e.loaded);
+    xhr.onload = () => {
+      item.xhrs.delete(xhr);
+      if (xhr.status >= 200 && xhr.status < 300) return resolve(JSON.parse(xhr.responseText));
+      let msg = `Upload failed (${xhr.status})`;
+      try {
+        msg = JSON.parse(xhr.responseText).error || msg;
+      } catch {}
+      const err = new Error(msg);
+      err.status = xhr.status;
+      reject(err);
+    };
+    xhr.onerror = () => (item.xhrs.delete(xhr), reject(new Error("Network error")));
+    xhr.onabort = () => (item.xhrs.delete(xhr), reject(new Error("Cancelled")));
+    xhr.send(blob);
+  });
+}
+
+async function cancel(item) {
+  item.cancelled = true;
+  item.status = "cancelled";
+  item.xhrs.forEach((x) => x.abort());
+  if (item.assetId) {
+    try {
+      await api(`/api/admin/uploads/${item.assetId}`, { method: "DELETE", token });
+    } catch {}
+  }
+  renderItem(item);
+}
+
+/* ------------------------------------------------------------------ */
+/* Probing: dimensions, duration and a thumbnail, made in the browser  */
+/* ------------------------------------------------------------------ */
+
+const THUMB_MAX = 800;
+
+async function probe(item) {
+  const f = item.file;
+  const ext = f.name.split(".").pop().toLowerCase();
+  try {
+    if (ext === "svg" || f.type === "image/svg+xml") {
+      item.dims = svgDims(await f.text());
+      item.thumbUrl = URL.createObjectURL(f);
+    } else if (/^image\/(png|jpeg|webp|gif|avif)$/.test(f.type)) {
+      const bmp = await createImageBitmap(f);
+      item.dims = { width: bmp.width, height: bmp.height };
+      item.thumbBlob = await drawThumb(bmp, bmp.width, bmp.height);
+      bmp.close();
+    } else if (f.type.startsWith("video/")) {
+      const v = await videoFrame(f);
+      item.dims = { width: v.width, height: v.height, duration: v.duration };
+      item.thumbBlob = v.thumb;
+    }
+  } catch (e) {
+    console.info("No preview for", f.name, e?.message);
+  }
+  if (item.thumbBlob) item.thumbUrl = URL.createObjectURL(item.thumbBlob);
+}
+
+function svgDims(text) {
+  const doc = new DOMParser().parseFromString(text, "image/svg+xml").documentElement;
+  const vb = (doc.getAttribute("viewBox") || "").split(/[\s,]+/).map(Number);
+  const w = parseFloat(doc.getAttribute("width")) || vb[2];
+  const h = parseFloat(doc.getAttribute("height")) || vb[3];
+  return w && h ? { width: Math.round(w), height: Math.round(h) } : {};
+}
+
+async function drawThumb(source, w, h) {
+  const scale = Math.min(1, THUMB_MAX / Math.max(w, h));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(w * scale));
+  canvas.height = Math.max(1, Math.round(h * scale));
+  canvas.getContext("2d").drawImage(source, 0, 0, canvas.width, canvas.height);
+  return new Promise((res) => canvas.toBlob((b) => res(b), "image/webp", 0.85));
+}
+
+function videoFrame(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const v = document.createElement("video");
+    const done = (fn, val) => {
+      clearTimeout(timer);
+      URL.revokeObjectURL(url);
+      v.removeAttribute("src");
+      v.load();
+      fn(val);
+    };
+    const timer = setTimeout(() => done(reject, new Error("timeout")), 20000);
+    v.muted = true;
+    v.playsInline = true;
+    v.preload = "metadata";
+    v.onerror = () => done(reject, new Error("unsupported video"));
+    v.onloadedmetadata = () => {
+      v.currentTime = Math.min(1, (v.duration || 0) * 0.1);
+    };
+    v.onseeked = async () => {
+      try {
+        const thumb = await drawThumb(v, v.videoWidth, v.videoHeight);
+        done(resolve, { width: v.videoWidth, height: v.videoHeight, duration: v.duration, thumb });
+      } catch (e) {
+        done(reject, e);
+      }
+    };
+    v.src = url;
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Manage existing assets                                              */
+/* ------------------------------------------------------------------ */
+
+let managePage = 1;
+let manageAssets = [];
+let manageTimer;
+
+async function loadManage({ append = false } = {}) {
+  if (!append) managePage = 1;
+  const q = $("#manage-q").value.trim();
+  const p = new URLSearchParams({ page: managePage, limit: 50, sort: "newest" });
+  if (q) p.set("q", q);
+  const data = await api(`/api/assets?${p}`);
+  manageAssets = append ? [...manageAssets, ...data.assets] : data.assets;
+  $("#manage").innerHTML = manageAssets.length
+    ? manageAssets
+        .map(
+          (a) => `<tr>
+        <td><div class="thumb">${previewHtml(a, { bg: "checker" })}</div></td>
+        <td><a href="/?asset=${a.id}">${esc(a.title)}</a><br><small style="color:var(--text-faint)">${a.tags.map((t) => "#" + esc(t)).join(" ")}</small></td>
+        <td>${esc(meta.categories.find((c) => c.id === a.category)?.label ?? a.category)}</td>
+        <td><span class="badge">${esc(a.extension || a.kind)}</span></td>
+        <td class="num">${fmtBytes(a.sizeBytes)}</td>
+        <td class="num">${fmtDate(a.createdAt)}</td>
+        <td style="white-space:nowrap;text-align:right">
+          <button class="btn small" data-edit="${a.id}">Edit</button>
+          <button class="btn small danger" data-delete="${a.id}">Delete</button>
+        </td></tr>`
+        )
+        .join("")
+    : `<tr><td colspan="7" style="color:var(--text-muted);padding:24px 10px">No assets yet.</td></tr>`;
+  $("#manage-more").hidden = managePage >= data.pages;
+}
+
+$("#manage-q").addEventListener("input", () => {
+  clearTimeout(manageTimer);
+  manageTimer = setTimeout(() => loadManage(), 250);
+});
+$("#manage-more").addEventListener("click", () => {
+  managePage++;
+  loadManage({ append: true });
+});
+
+$("#manage").addEventListener("click", async (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  const a = manageAssets.find((x) => x.id === (b.dataset.edit || b.dataset.delete));
+  if (!a) return;
+  if (b.dataset.delete) {
+    if (!confirm(`Delete “${a.title}”? The file is removed from storage and cannot be recovered.`)) return;
+    await api(`/api/admin/assets/${a.id}`, { method: "DELETE", token });
+    toast("Deleted");
+    loadManage();
+  }
+  if (b.dataset.edit) openEdit(a);
+});
+
+let editing = null;
+function openEdit(a) {
+  editing = a;
+  $("#e-title").value = a.title;
+  $("#e-category").innerHTML = meta.categories.map((c) => `<option value="${c.id}" ${c.id === a.category ? "selected" : ""}>${esc(c.label)}</option>`).join("");
+  $("#e-tags").value = a.tags.join(", ");
+  $("#e-desc").value = a.description;
+  $("#edit-dialog").showModal();
+}
+
+$("#edit-dialog").addEventListener("close", async () => {
+  if ($("#edit-dialog").returnValue !== "save" || !editing) return;
+  try {
+    await api(`/api/admin/assets/${editing.id}`, {
+      method: "PATCH",
+      token,
+      body: { title: $("#e-title").value, category: $("#e-category").value, tags: $("#e-tags").value, description: $("#e-desc").value },
+    });
+    toast("Saved");
+    loadManage();
+  } catch (err) {
+    toast(err.message);
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* Boot                                                                */
+/* ------------------------------------------------------------------ */
+
+async function boot() {
+  $("#login").hidden = true;
+  $("#app").hidden = false;
+  meta = await api("/api/meta");
+  $("#max-size").textContent = fmtBytes(meta.maxUploadBytes);
+  $("#default-category").innerHTML += meta.categories.map((c) => `<option value="${c.id}">${esc(c.label)}</option>`).join("");
+  loadManage();
+}
+
+if (token && (await checkToken(token))) boot();
+else $("#login").hidden = false;

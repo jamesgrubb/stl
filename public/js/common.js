@@ -1,0 +1,107 @@
+// Shared helpers for the library and admin pages.
+
+export const $ = (sel, root = document) => root.querySelector(sel);
+
+export function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+}
+
+export function fmtBytes(n) {
+  if (!n) return "0 B";
+  const u = ["B", "KB", "MB", "GB", "TB"];
+  const i = Math.min(u.length - 1, Math.floor(Math.log(n) / Math.log(1024)));
+  return `${(n / 1024 ** i).toFixed(i ? 1 : 0)} ${u[i]}`;
+}
+
+export function fmtDuration(s) {
+  if (!s && s !== 0) return "";
+  const m = Math.floor(s / 60);
+  const sec = Math.round(s % 60).toString().padStart(2, "0");
+  return `${m}:${sec}`;
+}
+
+export function fmtDate(iso) {
+  return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+}
+
+export async function api(path, { method = "GET", body, token, headers = {} } = {}) {
+  const h = { ...headers };
+  if (token) h.Authorization = `Bearer ${token}`;
+  let payload = body;
+  if (body && !(body instanceof Blob) && typeof body !== "string") {
+    h["Content-Type"] = "application/json";
+    payload = JSON.stringify(body);
+  }
+  const res = await fetch(path, { method, headers: h, body: payload });
+  const data = res.headers.get("Content-Type")?.includes("json") ? await res.json() : await res.text();
+  if (!res.ok) {
+    const err = new Error(data?.error || `${res.status} ${res.statusText}`);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+export const KIND_LABELS = {
+  image: "Images",
+  vector: "Vectors",
+  video: "Video",
+  audio: "Audio",
+  document: "Documents",
+  font: "Fonts",
+  archive: "Archives",
+  design: "Design files",
+  other: "Other",
+};
+
+const ICONS = {
+  search: '<path d="m21 21-4.3-4.3M11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14Z"/>',
+  close: '<path d="M18 6 6 18M6 6l12 12"/>',
+  download: '<path d="M12 3v12m0 0 5-5m-5 5-5-5M4 21h16"/>',
+  link: '<path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>',
+  play: '<path d="M8 5v14l11-7z" fill="currentColor"/>',
+  file: '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/>',
+  film: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/>',
+  music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+  type: '<path d="M4 7V4h16v3M9 20h6M12 4v16"/>',
+  box: '<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
+  open: '<path d="M14 3h7v7M21 3l-9 9M19 14v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h6"/>',
+};
+
+export function icon(name, size = 18) {
+  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] ?? ICONS.file}</svg>`;
+}
+
+const KIND_ICON = { video: "film", audio: "music", font: "type", archive: "box" };
+
+/** True if the browser can show this asset's original file directly in an <img>. */
+export function isInlineImage(a) {
+  return a.kind === "vector" ? a.extension === "svg" : a.kind === "image" && /^(png|jpe?g|webp|gif|avif)$/.test(a.extension);
+}
+
+/** Small preview (card / table). */
+export function previewHtml(a, { bg = "checker" } = {}) {
+  const src = a.thumbUrl || (isInlineImage(a) && (a.kind === "vector" || a.sizeBytes < 2_000_000) ? a.url : null);
+  const cover = a.kind === "video" || (a.kind === "image" && !/^(png|svg|gif|webp)$/.test(a.extension));
+  const cls = ["preview", cover && src ? "cover" : "", a.kind === "video" ? "dark" : src ? bg : ""].join(" ");
+  const inner = src
+    ? `<img src="${esc(src)}" alt="" loading="lazy" decoding="async">`
+    : `<span class="fileicon">${icon(KIND_ICON[a.kind] ?? "file", 36)}${esc(a.extension || a.kind)}</span>`;
+  const play = a.kind === "video" ? `<span class="play">${icon("play", 14)}</span>` : "";
+  return `<div class="${cls}">${inner}${play}</div>`;
+}
+
+export function toast(msg) {
+  document.querySelector(".toast")?.remove();
+  const el = document.createElement("div");
+  el.className = "toast";
+  el.setAttribute("role", "status");
+  el.textContent = msg;
+  document.body.append(el);
+  setTimeout(() => el.remove(), 2200);
+}
+
+export async function copy(text, msg = "Copied") {
+  await navigator.clipboard.writeText(text);
+  toast(msg);
+}

@@ -1,0 +1,465 @@
+import { Hono } from "hono";
+import { requireAdmin } from "./auth";
+import { extOf, kindFor, normaliseMime, safeFileName } from "./kinds";
+import { CATEGORIES, CATEGORY_IDS, type AppEnv, type AssetRow, type Env } from "./types";
+
+const MiB = 1024 * 1024;
+const MIN_PART = 10 * MiB; // R2 needs ≥5 MiB for every part but the last
+const MAX_PART = 90 * MiB; // stays under the Workers 100 MB request body limit
+const MAX_PARTS = 10_000; // R2 multipart limit
+const MAX_THUMB_BYTES = 5 * MiB;
+const STALE_UPLOAD_HOURS = 24;
+
+const app = new Hono<AppEnv>();
+
+app.onError((err, c) => {
+  console.error(err);
+  return c.json({ error: err.message || "Server error" }, 500);
+});
+
+/* ------------------------------------------------------------------ */
+/* Public: browse                                                      */
+/* ------------------------------------------------------------------ */
+
+app.get("/api/meta", async (c) => {
+  const db = c.env.DB;
+  const [cats, kinds, tags, totals] = await db.batch([
+    db.prepare(`SELECT category, COUNT(*) AS n FROM assets WHERE status='ready' GROUP BY category`),
+    db.prepare(`SELECT kind, COUNT(*) AS n FROM assets WHERE status='ready' GROUP BY kind`),
+    db.prepare(
+      `SELECT t.tag, COUNT(*) AS n FROM asset_tags t JOIN assets a ON a.id=t.asset_id
+       WHERE a.status='ready' GROUP BY t.tag ORDER BY n DESC, t.tag LIMIT 60`
+    ),
+    db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(size_bytes),0) AS bytes FROM assets WHERE status='ready'`),
+  ]);
+  const catCounts = Object.fromEntries((cats.results as any[]).map((r) => [r.category, r.n]));
+  return c.json({
+    name: c.env.LIBRARY_NAME ?? "Brand Library",
+    maxUploadBytes: maxUpload(c.env),
+    categories: CATEGORIES.map((cat) => ({ ...cat, count: catCounts[cat.id] ?? 0 })),
+    kinds: kinds.results,
+    tags: tags.results,
+    totals: totals.results[0],
+  });
+});
+
+app.get("/api/assets", async (c) => {
+  const q = (c.req.query("q") ?? "").trim();
+  const kind = c.req.query("kind");
+  const category = c.req.query("category");
+  const tag = c.req.query("tag");
+  const sort = c.req.query("sort") ?? "newest";
+  const limit = clampInt(c.req.query("limit"), 1, 100, 48);
+  const page = clampInt(c.req.query("page"), 1, 10_000, 1);
+
+  const where: string[] = ["a.status = 'ready'"];
+  const params: unknown[] = [];
+  if (kind) (where.push("a.kind = ?"), params.push(kind));
+  if (category) (where.push("a.category = ?"), params.push(category));
+  if (tag) {
+    where.push("EXISTS (SELECT 1 FROM asset_tags t WHERE t.asset_id = a.id AND t.tag = ?)");
+    params.push(tag.toLowerCase());
+  }
+  if (q) {
+    const like = `%${q.replace(/[\\%_]/g, (m) => "\\" + m)}%`;
+    where.push(`(a.title LIKE ? ESCAPE '\\' OR a.description LIKE ? ESCAPE '\\' OR a.file_name LIKE ? ESCAPE '\\'
+      OR EXISTS (SELECT 1 FROM asset_tags t WHERE t.asset_id = a.id AND t.tag LIKE ? ESCAPE '\\'))`);
+    params.push(like, like, like, like);
+  }
+  const whereSql = where.join(" AND ");
+  const order =
+    {
+      newest: "a.created_at DESC",
+      oldest: "a.created_at ASC",
+      name: "a.title COLLATE NOCASE ASC",
+      size: "a.size_bytes DESC",
+    }[sort] ?? "a.created_at DESC";
+
+  const db = c.env.DB;
+  const [rows, count] = await db.batch([
+    db
+      .prepare(
+        `SELECT a.*, (SELECT GROUP_CONCAT(tag, ',') FROM asset_tags t WHERE t.asset_id = a.id) AS tags
+         FROM assets a WHERE ${whereSql} ORDER BY ${order} LIMIT ? OFFSET ?`
+      )
+      .bind(...params, limit, (page - 1) * limit),
+    db.prepare(`SELECT COUNT(*) AS n FROM assets a WHERE ${whereSql}`).bind(...params),
+  ]);
+  const total = (count.results[0] as any).n as number;
+  return c.json({
+    assets: (rows.results as unknown as AssetRow[]).map(present),
+    page,
+    limit,
+    total,
+    pages: Math.max(1, Math.ceil(total / limit)),
+  });
+});
+
+app.get("/api/assets/:id", async (c) => {
+  const row = await getAsset(c.env, c.req.param("id"));
+  if (!row || row.status !== "ready") return c.json({ error: "Not found" }, 404);
+  return c.json(present(row));
+});
+
+/* ------------------------------------------------------------------ */
+/* Public: file delivery (streams from R2, supports Range for video)   */
+/* ------------------------------------------------------------------ */
+
+app.get("/files/:id/thumb", async (c) => {
+  const row = await getAsset(c.env, c.req.param("id"));
+  if (!row?.thumb_key) return c.notFound();
+  return serveObject(c.req.raw, c.env, row.thumb_key, { cache: "public, max-age=86400" });
+});
+
+app.get("/files/:id/:name?", async (c) => {
+  const row = await getAsset(c.env, c.req.param("id"));
+  if (!row || row.status !== "ready") return c.notFound();
+  const download = c.req.query("download") !== undefined;
+  return serveObject(c.req.raw, c.env, row.file_key, {
+    cache: "public, max-age=3600",
+    contentType: row.mime_type,
+    disposition: download ? contentDisposition(row.file_name) : undefined,
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Admin: chunked (multipart) upload straight into R2                  */
+/* ------------------------------------------------------------------ */
+
+const admin = new Hono<AppEnv>();
+admin.use("*", requireAdmin);
+
+admin.get("/check", (c) => c.json({ ok: true }));
+
+admin.post("/uploads", async (c) => {
+  const body = await c.req.json<{
+    fileName: string;
+    mimeType?: string;
+    size: number;
+    title?: string;
+    description?: string;
+    category?: string;
+    tags?: string[] | string;
+    width?: number;
+    height?: number;
+    durationSeconds?: number;
+  }>();
+
+  const fileName = String(body.fileName ?? "").trim();
+  const size = Number(body.size);
+  if (!fileName) return c.json({ error: "fileName is required" }, 400);
+  if (!Number.isFinite(size) || size <= 0) return c.json({ error: "size must be > 0" }, 400);
+  if (size > maxUpload(c.env)) return c.json({ error: `File is larger than the ${fmtBytes(maxUpload(c.env))} limit` }, 413);
+
+  const partSize = Math.min(MAX_PART, Math.max(MIN_PART, Math.ceil(size / MAX_PARTS / MiB) * MiB));
+  const partCount = Math.max(1, Math.ceil(size / partSize));
+  if (partCount > MAX_PARTS) return c.json({ error: "File too large for multipart upload" }, 413);
+
+  const id = crypto.randomUUID();
+  const mime = normaliseMime(body.mimeType, fileName);
+  const key = `assets/${id}/${safeFileName(fileName)}`;
+  const mpu = await c.env.BUCKET.createMultipartUpload(key, {
+    httpMetadata: { contentType: mime },
+    customMetadata: { assetId: id, originalName: fileName.slice(0, 200) },
+  });
+
+  const category = CATEGORY_IDS.has(body.category ?? "") ? body.category! : guessCategory(mime, fileName);
+  const tags = normaliseTags(body.tags);
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `INSERT INTO assets (id, title, description, category, kind, file_key, file_name, mime_type,
+         size_bytes, width, height, duration_seconds, status, upload_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'uploading', ?)`
+    ).bind(
+      id,
+      (body.title?.trim() || titleFromFileName(fileName)).slice(0, 200),
+      (body.description ?? "").slice(0, 4000),
+      category,
+      kindFor(mime, fileName),
+      key,
+      fileName.slice(0, 255),
+      mime,
+      size,
+      intOrNull(body.width),
+      intOrNull(body.height),
+      Number.isFinite(body.durationSeconds) ? Number(body.durationSeconds) : null,
+      mpu.uploadId
+    ),
+    ...tagInserts(c.env.DB, id, tags),
+  ]);
+
+  return c.json({ id, key, uploadId: mpu.uploadId, partSize, partCount }, 201);
+});
+
+admin.put("/uploads/:id/parts/:part", async (c) => {
+  const row = await getAsset(c.env, c.req.param("id"));
+  if (!row || row.status !== "uploading" || !row.upload_id) return c.json({ error: "Upload not found" }, 404);
+  const partNumber = Number(c.req.param("part"));
+  if (!Number.isInteger(partNumber) || partNumber < 1 || partNumber > MAX_PARTS)
+    return c.json({ error: "Bad part number" }, 400);
+  const len = Number(c.req.header("Content-Length"));
+  if (!len) return c.json({ error: "Content-Length is required" }, 411);
+  if (len > MAX_PART) return c.json({ error: "Part too large" }, 413);
+  if (!c.req.raw.body) return c.json({ error: "Empty body" }, 400);
+
+  const mpu = c.env.BUCKET.resumeMultipartUpload(row.file_key, row.upload_id);
+  const part = await mpu.uploadPart(partNumber, c.req.raw.body);
+  return c.json({ partNumber: part.partNumber, etag: part.etag });
+});
+
+admin.post("/uploads/:id/complete", async (c) => {
+  const row = await getAsset(c.env, c.req.param("id"));
+  if (!row || row.status !== "uploading" || !row.upload_id) return c.json({ error: "Upload not found" }, 404);
+  const { parts } = await c.req.json<{ parts: R2UploadedPart[] }>();
+  if (!Array.isArray(parts) || parts.length === 0) return c.json({ error: "parts is required" }, 400);
+
+  const mpu = c.env.BUCKET.resumeMultipartUpload(row.file_key, row.upload_id);
+  const obj = await mpu.complete([...parts].sort((a, b) => a.partNumber - b.partNumber));
+  await c.env.DB.prepare(
+    `UPDATE assets SET status='ready', upload_id=NULL, size_bytes=?, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+     WHERE id=?`
+  )
+    .bind(obj.size, row.id)
+    .run();
+  return c.json(present({ ...row, status: "ready", size_bytes: obj.size, upload_id: null }));
+});
+
+admin.delete("/uploads/:id", async (c) => {
+  const row = await getAsset(c.env, c.req.param("id"));
+  if (!row || row.status !== "uploading") return c.json({ error: "Upload not found" }, 404);
+  await abortAndForget(c.env, row);
+  return c.json({ ok: true });
+});
+
+/* ------------------------------------------------------------------ */
+/* Admin: thumbnails, metadata, delete                                 */
+/* ------------------------------------------------------------------ */
+
+admin.put("/assets/:id/thumbnail", async (c) => {
+  const row = await getAsset(c.env, c.req.param("id"));
+  if (!row) return c.json({ error: "Not found" }, 404);
+  const type = c.req.header("Content-Type") ?? "";
+  if (!/^image\/(webp|png|jpeg)$/.test(type)) return c.json({ error: "Thumbnail must be webp, png or jpeg" }, 415);
+  const buf = await c.req.arrayBuffer();
+  if (buf.byteLength === 0 || buf.byteLength > MAX_THUMB_BYTES) return c.json({ error: "Bad thumbnail size" }, 413);
+
+  const key = `assets/${row.id}/thumb.${type.split("/")[1]}`;
+  await c.env.BUCKET.put(key, buf, { httpMetadata: { contentType: type } });
+  if (row.thumb_key && row.thumb_key !== key) await c.env.BUCKET.delete(row.thumb_key);
+  await c.env.DB.prepare(`UPDATE assets SET thumb_key=? WHERE id=?`).bind(key, row.id).run();
+  return c.json({ ok: true });
+});
+
+admin.patch("/assets/:id", async (c) => {
+  const row = await getAsset(c.env, c.req.param("id"));
+  if (!row) return c.json({ error: "Not found" }, 404);
+  const body = await c.req.json<{ title?: string; description?: string; category?: string; tags?: string[] | string }>();
+
+  const title = body.title !== undefined ? body.title.trim().slice(0, 200) || row.title : row.title;
+  const description = body.description !== undefined ? body.description.slice(0, 4000) : row.description;
+  const category = body.category && CATEGORY_IDS.has(body.category) ? body.category : row.category;
+  const stmts = [
+    c.env.DB.prepare(
+      `UPDATE assets SET title=?, description=?, category=?, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?`
+    ).bind(title, description, category, row.id),
+  ];
+  if (body.tags !== undefined) {
+    stmts.push(c.env.DB.prepare(`DELETE FROM asset_tags WHERE asset_id=?`).bind(row.id));
+    stmts.push(...tagInserts(c.env.DB, row.id, normaliseTags(body.tags)));
+  }
+  await c.env.DB.batch(stmts);
+  return c.json(present((await getAsset(c.env, row.id))!));
+});
+
+admin.delete("/assets/:id", async (c) => {
+  const row = await getAsset(c.env, c.req.param("id"));
+  if (!row) return c.json({ error: "Not found" }, 404);
+  if (row.status === "uploading") {
+    await abortAndForget(c.env, row);
+  } else {
+    await c.env.BUCKET.delete([row.file_key, ...(row.thumb_key ? [row.thumb_key] : [])]);
+    await deleteRow(c.env, row.id);
+  }
+  return c.json({ ok: true });
+});
+
+app.route("/api/admin", admin);
+
+app.all("/api/*", (c) => c.json({ error: "Not found" }, 404));
+
+/* ------------------------------------------------------------------ */
+/* Helpers                                                             */
+/* ------------------------------------------------------------------ */
+
+async function getAsset(env: Env, id: string): Promise<AssetRow | null> {
+  return env.DB.prepare(
+    `SELECT a.*, (SELECT GROUP_CONCAT(tag, ',') FROM asset_tags t WHERE t.asset_id = a.id) AS tags
+     FROM assets a WHERE a.id = ?`
+  )
+    .bind(id)
+    .first<AssetRow>();
+}
+
+function present(row: AssetRow) {
+  const base = `/files/${row.id}/${encodeURIComponent(safeFileName(row.file_name))}`;
+  return {
+    id: row.id,
+    title: row.title,
+    description: row.description,
+    category: row.category,
+    kind: row.kind,
+    fileName: row.file_name,
+    extension: extOf(row.file_name),
+    mimeType: row.mime_type,
+    sizeBytes: row.size_bytes,
+    width: row.width,
+    height: row.height,
+    durationSeconds: row.duration_seconds,
+    tags: row.tags ? row.tags.split(",").sort() : [],
+    status: row.status,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    url: base,
+    downloadUrl: `${base}?download`,
+    thumbUrl: row.thumb_key ? `/files/${row.id}/thumb` : null,
+  };
+}
+
+async function serveObject(
+  req: Request,
+  env: Env,
+  key: string,
+  opts: { cache: string; contentType?: string; disposition?: string }
+): Promise<Response> {
+  let obj: R2Object | R2ObjectBody | null;
+  try {
+    obj = await env.BUCKET.get(key, { range: req.headers, onlyIf: req.headers });
+  } catch {
+    return new Response("Range Not Satisfiable", { status: 416 });
+  }
+  if (!obj) return new Response("Not found", { status: 404 });
+
+  const headers = new Headers();
+  obj.writeHttpMetadata(headers);
+  if (opts.contentType) headers.set("Content-Type", opts.contentType);
+  headers.set("ETag", obj.httpEtag);
+  headers.set("Cache-Control", opts.cache);
+  headers.set("Accept-Ranges", "bytes");
+  headers.set("X-Content-Type-Options", "nosniff");
+  // Files are user uploads: never let one (e.g. an SVG with script) run as a page on this origin.
+  headers.set("Content-Security-Policy", "default-src 'none'; img-src data:; style-src 'unsafe-inline'; media-src 'self'; sandbox");
+  if (opts.disposition) headers.set("Content-Disposition", opts.disposition);
+
+  if (!("body" in obj)) {
+    // A precondition (If-None-Match etc.) failed.
+    return new Response(null, { status: req.headers.has("If-None-Match") ? 304 : 412, headers });
+  }
+
+  const hasRange = req.headers.has("Range") && obj.range;
+  if (hasRange) {
+    const r = obj.range as { offset?: number; length?: number; suffix?: number };
+    const start = r.suffix !== undefined ? obj.size - r.suffix : r.offset ?? 0;
+    const length = r.suffix !== undefined ? r.suffix : r.length ?? obj.size - start;
+    headers.set("Content-Range", `bytes ${start}-${start + length - 1}/${obj.size}`);
+    headers.set("Content-Length", String(length));
+    return new Response(obj.body, { status: 206, headers });
+  }
+  headers.set("Content-Length", String(obj.size));
+  return new Response(obj.body, { status: 200, headers });
+}
+
+async function abortAndForget(env: Env, row: AssetRow) {
+  if (row.upload_id) {
+    try {
+      await env.BUCKET.resumeMultipartUpload(row.file_key, row.upload_id).abort();
+    } catch (e) {
+      console.warn("abort failed (already gone?)", row.id, e);
+    }
+  }
+  if (row.thumb_key) await env.BUCKET.delete(row.thumb_key);
+  await deleteRow(env, row.id);
+}
+
+async function deleteRow(env: Env, id: string) {
+  await env.DB.batch([
+    env.DB.prepare(`DELETE FROM asset_tags WHERE asset_id=?`).bind(id),
+    env.DB.prepare(`DELETE FROM assets WHERE id=?`).bind(id),
+  ]);
+}
+
+function normaliseTags(tags: string[] | string | undefined): string[] {
+  const list = Array.isArray(tags) ? tags : String(tags ?? "").split(",");
+  const out = new Set<string>();
+  for (const t of list) {
+    const tag = String(t).trim().toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9\-_.]/g, "").slice(0, 40);
+    if (tag) out.add(tag);
+    if (out.size >= 30) break;
+  }
+  return [...out];
+}
+
+function tagInserts(db: D1Database, id: string, tags: string[]) {
+  return tags.map((t) => db.prepare(`INSERT OR IGNORE INTO asset_tags (asset_id, tag) VALUES (?, ?)`).bind(id, t));
+}
+
+function guessCategory(mime: string, fileName: string): string {
+  const name = fileName.toLowerCase();
+  if (/logo|wordmark|lockup|monogram/.test(name)) return "logos";
+  if (/icon/.test(name)) return "icons";
+  if (/guideline|brand-?book/.test(name)) return "guidelines";
+  if (/insta|story|linkedin|tiktok|social|post/.test(name)) return "social";
+  const kind = kindFor(mime, fileName);
+  if (kind === "video") return "video";
+  if (kind === "font") return "typography";
+  if (kind === "image") return "imagery";
+  if (kind === "vector") return "logos";
+  return "other";
+}
+
+function titleFromFileName(name: string): string {
+  const base = name.replace(/\.[^.]+$/, "").replace(/[_\-]+/g, " ").trim();
+  return base ? base.charAt(0).toUpperCase() + base.slice(1) : name;
+}
+
+function contentDisposition(fileName: string): string {
+  const ascii = fileName.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(fileName)}`;
+}
+
+function maxUpload(env: Env): number {
+  const n = Number(env.MAX_UPLOAD_BYTES);
+  return Number.isFinite(n) && n > 0 ? n : 20 * 1024 * MiB;
+}
+
+function clampInt(v: string | undefined, min: number, max: number, dflt: number): number {
+  const n = Number.parseInt(v ?? "", 10);
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : dflt;
+}
+
+function intOrNull(v: unknown): number | null {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : null;
+}
+
+function fmtBytes(n: number): string {
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let i = 0;
+  while (n >= 1024 && i < units.length - 1) (n /= 1024), i++;
+  return `${n.toFixed(i ? 1 : 0)} ${units[i]}`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Worker entry: HTTP + hourly cleanup of abandoned uploads            */
+/* ------------------------------------------------------------------ */
+
+export default {
+  fetch: app.fetch,
+  async scheduled(_event, env, ctx) {
+    const { results } = await env.DB.prepare(
+      `SELECT * FROM assets WHERE status='uploading' AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ','now', ?) LIMIT 200`
+    )
+      .bind(`-${STALE_UPLOAD_HOURS} hours`)
+      .all<AssetRow>();
+    ctx.waitUntil(Promise.all(results.map((row) => abortAndForget(env, row))));
+  },
+} satisfies ExportedHandler<Env>;

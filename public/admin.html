@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Upload — Spark The Launch Brand Library</title>
+  <link rel="icon" href="/brand/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/theme.css">
+  <link rel="stylesheet" href="/css/app.css">
+  <script type="module" src="/js/admin.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brandmark" href="/">
+      <img src="/brand/logo.svg" alt="">
+      <span>Spark The Launch <small>Brand Library</small></span>
+    </a>
+    <nav class="nav" aria-label="Sections">
+      <a href="/">Assets</a>
+      <a href="/?view=brand">Brand basics</a>
+      <a href="/admin.html" aria-current="page">Upload</a>
+    </nav>
+  </header>
+
+  <main>
+    <form class="panel login" id="login" hidden>
+      <div>
+        <h2>Admin sign-in</h2>
+        <p style="margin:4px 0 0;color:var(--text-muted)">Enter the library's admin token to upload and manage assets.</p>
+      </div>
+      <div class="field">
+        <label for="token">Admin token</label>
+        <input class="input" id="token" type="password" autocomplete="current-password" required>
+      </div>
+      <p id="login-error" style="margin:0;color:var(--danger)" hidden></p>
+      <button class="btn primary" type="submit">Sign in</button>
+    </form>
+
+    <div class="admin" id="app" hidden>
+      <section class="panel">
+        <h2>Upload assets</h2>
+        <p>Drop any file type: video, SVG, PNG, PDF, fonts, zips. Big files are sent in chunks, several at a time, and can be cancelled.</p>
+        <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Choose files to upload">
+          <strong>Drop files here</strong>
+          or click to choose · up to <span id="max-size"></span> per file
+        </div>
+        <input type="file" id="file-input" multiple hidden>
+
+        <div class="defaults">
+          <div class="field">
+            <label for="default-category">Default category</label>
+            <select class="input" id="default-category">
+              <option value="">Auto-detect</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="default-tags">Tags added to every file in this batch (comma separated)</label>
+            <input class="input" id="default-tags" placeholder="e.g. launch-2027, primary">
+          </div>
+        </div>
+
+        <div class="queue" id="queue"></div>
+        <div style="display:flex;gap:8px;margin-top:16px" id="queue-actions" hidden>
+          <button class="btn primary" id="start">Upload all</button>
+          <button class="btn" id="clear-done">Clear finished</button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div style="display:flex;align-items:center;gap:12px;margin-bottom:16px">
+          <h2 style="margin:0;flex:1">Library</h2>
+          <input class="input" id="manage-q" type="search" placeholder="Filter…" style="max-width:260px">
+          <button class="btn small" id="sign-out">Sign out</button>
+        </div>
+        <div style="overflow-x:auto">
+          <table class="table">
+            <thead><tr><th></th><th>Title</th><th>Category</th><th>Type</th><th>Size</th><th>Added</th><th></th></tr></thead>
+            <tbody id="manage"></tbody>
+          </table>
+        </div>
+        <div class="more"><button class="btn" id="manage-more" hidden>Load more</button></div>
+      </section>
+    </div>
+  </main>
+
+  <dialog id="edit-dialog">
+    <form method="dialog" id="edit-form">
+      <h2>Edit asset</h2>
+      <div class="field"><label for="e-title">Title</label><input class="input" id="e-title" required></div>
+      <div class="field"><label for="e-category">Category</label><select class="input" id="e-category"></select></div>
+      <div class="field"><label for="e-tags">Tags (comma separated)</label><input class="input" id="e-tags"></div>
+      <div class="field"><label for="e-desc">Description / usage notes</label><textarea class="input" id="e-desc"></textarea></div>
+      <div class="row">
+        <button class="btn" value="cancel" formnovalidate>Cancel</button>
+        <button class="btn primary" value="save">Save</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

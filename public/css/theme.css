@@ -1,0 +1,51 @@
+/* =====================================================================
+   BRAND THEME — the only stylesheet that should change for a rebrand.
+   Everything in app.css reads these tokens.
+
+   PLACEHOLDER VALUES: replace with the Spark The Launch brand
+   (colours, typefaces, radius, logo in /brand/logo.svg).
+   ===================================================================== */
+
+/* If the brand uses hosted/self-hosted fonts, add @font-face or an
+   @import here and put the family names in --font-display / --font-body. */
+
+:root {
+  /* Core palette */
+  --brand-ink: #0e0f13;          /* darkest neutral: page background */
+  --brand-paper: #f5f3ee;        /* lightest neutral: text on dark */
+  --brand-primary: #ff5a1f;      /* main brand colour: buttons, highlights */
+  --brand-primary-ink: #160700;  /* text that sits on --brand-primary */
+  --brand-secondary: #ffc23d;    /* supporting colour: accents, gradient end */
+
+  /* Surfaces & text (derived; tweak if the brand is light-first) */
+  --bg: var(--brand-ink);
+  --surface: #17181e;
+  --surface-2: #1f2129;
+  --surface-3: #2a2c36;
+  --line: #2d2f3a;
+  --text: var(--brand-paper);
+  --text-muted: #a3a3ad;
+  --text-faint: #6d6e7a;
+  --focus: var(--brand-secondary);
+  --danger: #ff4d5e;
+  --success: #3ccf8e;
+
+  /* Signature gradient used on the hero line and progress bars */
+  --brand-gradient: linear-gradient(100deg, var(--brand-primary), var(--brand-secondary));
+
+  /* Type */
+  --font-display: "Inter Tight", "Helvetica Neue", Arial, system-ui, sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --display-weight: 800;
+  --display-tracking: -0.03em;
+
+  /* Shape */
+  --radius-sm: 6px;
+  --radius: 12px;
+  --radius-lg: 20px;
+
+  /* Preview backgrounds for checking light/dark logo versions */
+  --preview-light: #ffffff;
+  --preview-dark: #0b0b0e;
+}
