@@ -326,3 +326,21 @@ function set(obj, path, value) {
   const last = keys.pop();
   keys.reduce((o, k) => o[k], obj)[last] = value;
 }
+
+/* ------------------------------------------------------------------ */
+/* Hooks for WebMCP tools (webmcp.js)                                  */
+/* ------------------------------------------------------------------ */
+
+/** True while the Brand tab has edits that are not saved yet. */
+export const hasUnsavedBrandChanges = () => dirty;
+
+/** Show settings that were changed elsewhere (e.g. by an agent tool). */
+export async function reloadBrand() {
+  if (!saved) return;
+  saved = await fetchBrand();
+  draft = structuredClone(saved);
+  draft.colours.forEach((c) => (c._cmykAuto = false));
+  dirty = false;
+  render();
+  applyBrandChrome(saved, "Admin");
+}

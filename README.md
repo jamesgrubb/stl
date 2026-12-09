@@ -108,6 +108,23 @@ Fonts must be in the Adobe Fonts kit (see above) to render.
 The site loads `/api/brand.css` after `css/theme.css`, so the saved colours and fonts override the defaults in
 `theme.css`. Radius and other layout tokens still live in `theme.css`.
 
+## AI agent tools (WebMCP)
+
+The pages offer tools to AI agents running in the browser through
+[WebMCP](https://webmachinelearning.github.io/webmcp/) (`public/js/webmcp.js`). WebMCP is a W3C Community Group
+draft; browsers that don't support it simply skip this. The admin page shows whether tools are available next to its
+tabs.
+
+| Page | Tools |
+| --- | --- |
+| Library (`/`), anyone | `get_brand`, `search_assets` (read-only) |
+| Admin (`/admin.html`), signed in | the above plus `update_brand_identity`, `set_site_colours`, `add_brand_colour`, `update_brand_colour`, `remove_brand_colour`, `add_type_style`, `update_type_style`, `remove_type_style`, `set_logo_svg`, `add_svg_asset`, `update_asset` |
+
+Admin tools call the same API as the Brand and Assets tabs with the signed-in admin token, so server-side validation
+applies. Removing a colour or type style asks the person to confirm. Tools refuse to change the brand while the Brand
+tab has unsaved edits, and the page refreshes after each change. Signing out withdraws the tools. Deleting assets is
+deliberately not offered as a tool.
+
 ## API additions
 
 | Method & path | Auth | Purpose |

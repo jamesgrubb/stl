@@ -332,3 +332,7 @@ input[type="color"]::-moz-color-swatch { border: 0; border-radius: calc(var(--ra
   background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: blur(10px);
 }
 .savebar #b-status { margin-right: auto; color: var(--text-muted); font-size: 14px; }
+
+.webmcp-status { margin-left: auto; align-self: center; font-size: 12px; color: var(--text-faint); padding-right: 4px; }
+.webmcp-status.on { color: var(--success); }
+.webmcp-status.on::before { content: "●"; margin-right: 6px; }

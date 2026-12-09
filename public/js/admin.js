@@ -1,5 +1,6 @@
 import { $, api, esc, fmtBytes, fmtDate, previewHtml, toast } from "./common.js";
-import { initBrandEditor } from "./brand-editor.js";
+import { hasUnsavedBrandChanges, initBrandEditor, reloadBrand } from "./brand-editor.js";
+import { modelContext, registerAdminTools, unregisterAll } from "./webmcp.js";
 
 const PARALLEL_PARTS = 4; // chunks in flight per file
 const PART_RETRIES = 4;
@@ -36,6 +37,7 @@ $("#login").addEventListener("submit", async (e) => {
 });
 
 $("#sign-out").addEventListener("click", () => {
+  unregisterAll();
   sessionStorage.removeItem("adminToken");
   location.reload();
 });
@@ -502,7 +504,27 @@ async function boot() {
   $("#default-category").innerHTML += meta.categories.map((c) => `<option value="${c.id}">${esc(c.label)}</option>`).join("");
   loadManage();
   initBrandEditor(token).catch((e) => toast(`Brand settings failed to load: ${e.message}`));
+  setupWebMcp();
   showTab(location.hash === "#brand" ? "brand" : "assets");
+}
+
+/** Offer the admin tools to AI agents in this browser (WebMCP), and say whether that worked. */
+async function setupWebMcp() {
+  const el = $("#webmcp-status");
+  el.hidden = false;
+  if (!modelContext()) {
+    el.textContent = "AI agent tools: not supported in this browser";
+    el.title = "This page offers WebMCP tools to AI agents. Your browser doesn't support WebMCP yet.";
+    return;
+  }
+  const n = await registerAdminTools(token, {
+    isDirty: hasUnsavedBrandChanges,
+    onBrandChange: reloadBrand,
+    onAssetsChange: () => loadManage(),
+  });
+  el.textContent = n ? `AI agent tools: ${n} available` : "AI agent tools: failed to register";
+  el.classList.toggle("on", n > 0);
+  el.title = "AI agents in this browser can read and edit the brand and asset details through WebMCP.";
 }
 
 function showTab(name) {

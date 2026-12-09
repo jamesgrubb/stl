@@ -1,3 +1,4 @@
+import { registerLibraryTools } from "./webmcp.js";
 import { $, api, applyBrandChrome, contrastText, copy, esc, fetchBrand, fmtBytes, fmtDate, fmtDuration, headlineHtml, icon, isInlineImage, KIND_LABELS, previewHtml } from "./common.js";
 
 const state = {
@@ -299,6 +300,7 @@ function syncControls() {
 
 /* ---------- Boot ---------- */
 $("#search-icon").outerHTML = icon("search", 20);
+registerLibraryTools(); // read-only WebMCP tools for AI agents, where the browser supports it
 readUrl();
 syncControls();
 showView();
