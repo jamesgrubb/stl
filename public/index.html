@@ -5,19 +5,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Spark The Launch — Brand Library</title>
   <meta name="description" content="Official Spark The Launch logos, imagery, video and templates.">
-  <link rel="icon" href="/brand/logo.svg" type="image/svg+xml">
+  <link rel="icon" href="/api/brand/logo">
   <link rel="preconnect" href="https://use.typekit.net" crossorigin>
   <!-- Adobe Fonts kit asv0kqd: Industry 400/500/600/700/800. Allowed domains are set in the kit (fonts.adobe.com → Web Projects). -->
   <link rel="stylesheet" href="https://use.typekit.net/asv0kqd.css">
   <link rel="stylesheet" href="/css/theme.css">
+  <link rel="stylesheet" href="/api/brand.css">
   <link rel="stylesheet" href="/css/app.css">
   <script type="module" src="/js/library.js"></script>
 </head>
 <body>
   <header class="topbar">
     <a class="brandmark" href="/">
-      <img src="/brand/logo.svg" alt="">
-      <span>Spark The Launch <small>Brand Library</small></span>
+      <img src="/api/brand/logo" alt="" data-brand-logo>
+      <span><span data-brand-name>Spark The Launch</span> <small>Brand Library</small></span>
     </a>
     <nav class="nav" aria-label="Sections">
       <a href="/" data-view="library">Assets</a>
@@ -28,7 +29,7 @@
 
   <main>
     <section class="hero">
-      <h1>The <span class="glow">launch kit</span>.</h1>
+      <h1 id="headline">The <span class="glow">launch kit</span>.</h1>
       <p id="tagline">Every logo, film, graphic and template in one place.</p>
       <div class="search" id="search-wrap">
         <span id="search-icon"></span>

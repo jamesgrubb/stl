@@ -5,19 +5,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>Upload — Spark The Launch Brand Library</title>
-  <link rel="icon" href="/brand/logo.svg" type="image/svg+xml">
+  <link rel="icon" href="/api/brand/logo">
   <link rel="preconnect" href="https://use.typekit.net" crossorigin>
   <!-- Adobe Fonts kit asv0kqd: Industry 400/500/600/700/800. Allowed domains are set in the kit (fonts.adobe.com → Web Projects). -->
   <link rel="stylesheet" href="https://use.typekit.net/asv0kqd.css">
   <link rel="stylesheet" href="/css/theme.css">
+  <link rel="stylesheet" href="/api/brand.css">
   <link rel="stylesheet" href="/css/app.css">
   <script type="module" src="/js/admin.js"></script>
 </head>
 <body>
   <header class="topbar">
     <a class="brandmark" href="/">
-      <img src="/brand/logo.svg" alt="">
-      <span>Spark The Launch <small>Brand Library</small></span>
+      <img src="/api/brand/logo" alt="" data-brand-logo>
+      <span><span data-brand-name>Spark The Launch</span> <small>Brand Library</small></span>
     </a>
     <nav class="nav" aria-label="Sections">
       <a href="/">Assets</a>
@@ -41,6 +42,12 @@
     </form>
 
     <div class="admin" id="app" hidden>
+      <div class="tabs" role="tablist" aria-label="Admin sections">
+        <button type="button" role="tab" id="tab-btn-assets" aria-controls="tab-assets" aria-selected="true" data-tab="assets">Assets</button>
+        <button type="button" role="tab" id="tab-btn-brand" aria-controls="tab-brand" aria-selected="false" data-tab="brand">Brand</button>
+      </div>
+
+      <div id="tab-assets" role="tabpanel" aria-labelledby="tab-btn-assets" class="tabpanel">
       <section class="panel">
         <h2>Upload assets</h2>
         <p>Drop any file type: video, SVG, PNG, PDF, fonts, zips. Big files are sent in chunks, several at a time, and can be cancelled.</p>
@@ -84,6 +91,63 @@
         </div>
         <div class="more"><button class="btn" id="manage-more" hidden>Load more</button></div>
       </section>
+      </div>
+
+      <form id="tab-brand" role="tabpanel" aria-labelledby="tab-btn-brand" class="tabpanel" hidden novalidate>
+        <section class="panel">
+          <h2>Identity</h2>
+          <p>The name, logo and words at the top of the library.</p>
+          <div class="identity">
+            <div class="logo-edit">
+              <div class="preview checker logo-preview"><img id="b-logo" alt="Current logo"></div>
+              <div class="logo-actions">
+                <label class="btn small" for="b-logo-file">Upload logo</label>
+                <input type="file" id="b-logo-file" accept=".svg,.png,.webp,image/svg+xml,image/png,image/webp" hidden>
+                <button type="button" class="btn small" id="b-logo-reset">Use placeholder</button>
+              </div>
+              <small class="hint">SVG, PNG or WebP, under 2 MB. Square works best. Saves straight away.</small>
+            </div>
+            <div class="form-grid">
+              <div class="field"><label for="b-name">Brand name</label><input class="input" id="b-name" data-path="name" maxlength="80" required></div>
+              <div class="field"><label for="b-tagline">Tagline</label><input class="input" id="b-tagline" data-path="tagline" maxlength="200"></div>
+              <div class="field"><label for="b-headline">Headline</label><input class="input" id="b-headline" data-path="headline" maxlength="120" required></div>
+              <div class="field"><label for="b-highlight">Words in the headline to highlight</label><input class="input" id="b-highlight" data-path="highlight" maxlength="120"></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h2>Site colours &amp; fonts</h2>
+          <p>Colours and fonts used across the library. Changes preview on this page as you edit them.</p>
+          <div class="theme-grid" id="b-theme"></div>
+          <div class="form-grid" style="margin-top:16px">
+            <div class="field"><label for="b-font-display">Headline font (CSS name)</label><input class="input" id="b-font-display" data-path="theme.fontDisplay" maxlength="60"></div>
+            <div class="field"><label for="b-font-body">Body font (CSS name)</label><input class="input" id="b-font-body" data-path="theme.fontBody" maxlength="60"></div>
+          </div>
+          <small class="hint">Fonts must be in the site's Adobe Fonts kit (currently Industry, CSS name <code>industry</code>). Ask to have other typefaces added to the kit.</small>
+        </section>
+
+        <section class="panel">
+          <h2>Colour palette</h2>
+          <p>Shown on Brand basics with HEX, RGB, CMYK and Pantone. Typing a HEX or RGB value fills in the others; CMYK is calculated as a starting point, so replace it with the print values from your guidelines.</p>
+          <div class="palette-head" aria-hidden="true"><span></span><span>Name</span><span>Role</span><span>HEX</span><span>RGB</span><span>CMYK</span><span>Pantone</span><span></span></div>
+          <div id="b-colours" class="palette"></div>
+          <button type="button" class="btn small" id="b-add-colour">+ Add colour</button>
+        </section>
+
+        <section class="panel">
+          <h2>Typography</h2>
+          <p>Type specimens shown on Brand basics.</p>
+          <div id="b-types" class="type-rows"></div>
+          <button type="button" class="btn small" id="b-add-type">+ Add type style</button>
+        </section>
+
+        <div class="savebar">
+          <span id="b-status" role="status"></span>
+          <button type="button" class="btn" id="b-discard" disabled>Discard changes</button>
+          <button type="submit" class="btn primary" id="b-save" disabled>Save brand</button>
+        </div>
+      </form>
     </div>
   </main>
 

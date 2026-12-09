@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { requireAdmin } from "./auth";
+import { brandCss, BrandError, DEFAULT_LOGO_SVG, loadBrand, saveBrand, validateBrand } from "./brand";
 import { extOf, kindFor, normaliseMime, safeFileName } from "./kinds";
 import { CATEGORIES, CATEGORY_IDS, type AppEnv, type AssetRow, type Env } from "./types";
 
@@ -99,6 +100,30 @@ app.get("/api/assets/:id", async (c) => {
   const row = await getAsset(c.env, c.req.param("id"));
   if (!row || row.status !== "ready") return c.json({ error: "Not found" }, 404);
   return c.json(present(row));
+});
+
+/* ------------------------------------------------------------------ */
+/* Public: brand settings (colours, type, name, logo)                  */
+/* ------------------------------------------------------------------ */
+
+app.get("/api/brand", async (c) => {
+  const brand = await loadBrand(c.env);
+  c.header("Cache-Control", "no-cache");
+  return c.json({ ...brand, logoUrl: `/api/brand/logo?v=${brand.logo?.version ?? 0}` });
+});
+
+app.get("/api/brand.css", async (c) => {
+  const brand = await loadBrand(c.env);
+  return c.body(brandCss(brand), 200, {
+    "Content-Type": "text/css; charset=utf-8",
+    "Cache-Control": "no-cache",
+  });
+});
+
+app.get("/api/brand/logo", async (c) => {
+  const brand = await loadBrand(c.env);
+  if (brand.logo) return serveObject(c.req.raw, c.env, brand.logo.key, { cache: "public, max-age=300", contentType: brand.logo.type });
+  return c.body(DEFAULT_LOGO_SVG, 200, { "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=300" });
 });
 
 /* ------------------------------------------------------------------ */
@@ -281,6 +306,48 @@ admin.delete("/assets/:id", async (c) => {
     await deleteRow(c.env, row.id);
   }
   return c.json({ ok: true });
+});
+
+/* ------------------------------------------------------------------ */
+/* Admin: brand settings                                               */
+/* ------------------------------------------------------------------ */
+
+const LOGO_TYPES = new Set(["image/svg+xml", "image/png", "image/webp"]);
+const MAX_LOGO_BYTES = 2 * MiB;
+
+admin.put("/brand", async (c) => {
+  const current = await loadBrand(c.env);
+  try {
+    const next = validateBrand(await c.req.json(), current);
+    await saveBrand(c.env, next);
+    return c.json(await loadBrand(c.env));
+  } catch (e) {
+    if (e instanceof BrandError) return c.json({ error: e.message }, 400);
+    throw e;
+  }
+});
+
+admin.put("/brand/logo", async (c) => {
+  const type = (c.req.header("Content-Type") ?? "").split(";")[0].trim();
+  if (!LOGO_TYPES.has(type)) return c.json({ error: "Logo must be SVG, PNG or WebP" }, 415);
+  const buf = await c.req.arrayBuffer();
+  if (buf.byteLength === 0 || buf.byteLength > MAX_LOGO_BYTES) return c.json({ error: "Logo must be under 2 MB" }, 413);
+
+  const brand = await loadBrand(c.env);
+  const version = (brand.logo?.version ?? 0) + 1;
+  const key = `brand/logo-${version}`;
+  await c.env.BUCKET.put(key, buf, { httpMetadata: { contentType: type } });
+  if (brand.logo) await c.env.BUCKET.delete(brand.logo.key);
+  await saveBrand(c.env, { ...brand, logo: { key, type, version } });
+  return c.json({ ok: true, logoUrl: `/api/brand/logo?v=${version}` });
+});
+
+admin.delete("/brand/logo", async (c) => {
+  const brand = await loadBrand(c.env);
+  if (brand.logo) await c.env.BUCKET.delete(brand.logo.key);
+  // Keep counting versions so cached copies of the old logo are never reused.
+  await saveBrand(c.env, { ...brand, logo: null });
+  return c.json({ ok: true, logoUrl: `/api/brand/logo?v=r${(brand.logo?.version ?? 0) + 1}` });
 });
 
 app.route("/api/admin", admin);

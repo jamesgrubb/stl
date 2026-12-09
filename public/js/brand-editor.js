@@ -1,0 +1,328 @@
+// Brand tab on the admin page: edit name, theme colours, palette, typography and logo.
+import { $, api, applyBrandChrome, contrastText, esc, fetchBrand, hexToRgb, parseRgb, rgbToCmyk, rgbToHex, toast } from "./common.js";
+
+const THEME_FIELDS = [
+  ["primary", "Primary", "Buttons and highlights"],
+  ["secondary", "Secondary", "Accents and the gradient end"],
+  ["ink", "Background", "Page background"],
+  ["paper", "Text", "Main text colour"],
+];
+const WEIGHTS = [100, 200, 300, 400, 500, 600, 700, 800, 900];
+
+let token = "";
+let saved = null; // brand as last loaded/saved
+let draft = null; // brand being edited
+let dirty = false;
+
+export async function initBrandEditor(adminToken) {
+  token = adminToken;
+  saved = await fetchBrand();
+  draft = structuredClone(saved);
+  // Colours loaded from the server already have their CMYK set: treat it as manual.
+  draft.colours.forEach((c) => (c._cmykAuto = !c.cmyk));
+  applyBrandChrome(saved, "Admin");
+  render();
+  wire();
+}
+
+/* ------------------------------------------------------------------ */
+/* Rendering                                                           */
+/* ------------------------------------------------------------------ */
+
+function render() {
+  for (const el of document.querySelectorAll("#tab-brand [data-path]")) el.value = get(draft, el.dataset.path) ?? "";
+  $("#b-logo").src = saved.logoUrl;
+
+  $("#b-theme").innerHTML = THEME_FIELDS.map(
+    ([key, label, hint]) => `<div class="theme-field">
+      <input type="color" id="t-${key}-pick" data-theme="${key}" value="${esc(draft.theme[key].toLowerCase())}" aria-label="${label} colour picker">
+      <div class="field">
+        <label for="t-${key}">${label}</label>
+        <input class="input mono" id="t-${key}" data-theme-hex="${key}" value="${esc(draft.theme[key])}" maxlength="7" spellcheck="false">
+        <small class="hint">${hint}</small>
+      </div>
+    </div>`
+  ).join("");
+
+  renderColours();
+  renderTypes();
+  setDirty(dirty);
+  livePreview();
+}
+
+function renderColours() {
+  $("#b-colours").innerHTML = draft.colours
+    .map(
+      (c, i) => `<div class="palette-row" data-i="${i}">
+        <input type="color" data-c="pick" value="${esc((hexToRgb(c.hex) ? c.hex : "#000000").toLowerCase())}" aria-label="Colour ${i + 1} picker">
+        <input class="input" data-c="name" value="${esc(c.name)}" placeholder="Name" aria-label="Colour ${i + 1} name" maxlength="60">
+        <input class="input" data-c="role" value="${esc(c.role)}" placeholder="Primary" aria-label="Colour ${i + 1} role" maxlength="40">
+        <input class="input mono" data-c="hex" value="${esc(c.hex)}" placeholder="#000000" aria-label="Colour ${i + 1} HEX" maxlength="7" spellcheck="false">
+        <input class="input mono" data-c="rgb" value="${esc(c.rgb)}" placeholder="0 0 0" aria-label="Colour ${i + 1} RGB" maxlength="40" spellcheck="false">
+        <div class="cmyk-cell">
+          <input class="input mono" data-c="cmyk" value="${esc(c.cmyk)}" placeholder="0 0 0 100" aria-label="Colour ${i + 1} CMYK" maxlength="40" spellcheck="false">
+          <button type="button" class="icon-btn" data-act="cmyk" title="Recalculate CMYK from RGB" aria-label="Recalculate CMYK for colour ${i + 1}">↻</button>
+        </div>
+        <input class="input" data-c="pantone" value="${esc(c.pantone)}" placeholder="e.g. 1655 C" aria-label="Colour ${i + 1} Pantone" maxlength="60">
+        <div class="row-actions">
+          <button type="button" class="icon-btn" data-act="up" aria-label="Move colour ${i + 1} up" ${i === 0 ? "disabled" : ""}>↑</button>
+          <button type="button" class="icon-btn" data-act="down" aria-label="Move colour ${i + 1} down" ${i === draft.colours.length - 1 ? "disabled" : ""}>↓</button>
+          <button type="button" class="icon-btn danger" data-act="remove" aria-label="Remove colour ${i + 1}">✕</button>
+        </div>
+      </div>`
+    )
+    .join("");
+}
+
+function renderTypes() {
+  $("#b-types").innerHTML = draft.typography
+    .map(
+      (t, i) => `<div class="type-row" data-i="${i}">
+        <div class="type-fields">
+          <div class="field"><label>Role</label><input class="input" data-t="role" value="${esc(t.role)}" maxlength="40"></div>
+          <div class="field"><label>Label</label><input class="input" data-t="label" value="${esc(t.label)}" placeholder="Industry Black" maxlength="80"></div>
+          <div class="field"><label>Font (CSS name)</label><input class="input mono" data-t="family" value="${esc(t.family)}" maxlength="60" spellcheck="false"></div>
+          <div class="field"><label>Weight</label><select class="input" data-t="weight">${WEIGHTS.map((w) => `<option ${w === Number(t.weight) ? "selected" : ""}>${w}</option>`).join("")}</select></div>
+          <div class="field"><label>Weights note</label><input class="input" data-t="weights" value="${esc(t.weights)}" placeholder="800 Black" maxlength="80"></div>
+          <div class="field wide"><label>Sample text</label><input class="input" data-t="sample" value="${esc(t.sample)}" maxlength="160"></div>
+        </div>
+        <div class="type-preview" style="${typeStyle(t)}">${esc(t.sample || "Sample")}</div>
+        <div class="row-actions">
+          <button type="button" class="icon-btn" data-act="up" aria-label="Move type style ${i + 1} up" ${i === 0 ? "disabled" : ""}>↑</button>
+          <button type="button" class="icon-btn" data-act="down" aria-label="Move type style ${i + 1} down" ${i === draft.typography.length - 1 ? "disabled" : ""}>↓</button>
+          <button type="button" class="icon-btn danger" data-act="remove" aria-label="Remove type style ${i + 1}">✕</button>
+        </div>
+      </div>`
+    )
+    .join("");
+}
+
+function typeStyle(t) {
+  const fam = /^[A-Za-z0-9 _-]+$/.test(t.family) ? t.family : "inherit";
+  return `font-family:'${fam}', var(--font-body);font-weight:${Number(t.weight) || 400}`;
+}
+
+/** Preview theme edits on this page before saving. */
+function livePreview() {
+  const r = document.documentElement.style;
+  const t = draft.theme;
+  if (hexToRgb(t.primary)) r.setProperty("--brand-primary", t.primary);
+  if (hexToRgb(t.secondary)) r.setProperty("--brand-secondary", t.secondary);
+  if (hexToRgb(t.ink)) r.setProperty("--brand-ink", t.ink);
+  if (hexToRgb(t.paper)) r.setProperty("--brand-paper", t.paper);
+  if (hexToRgb(t.primary)) r.setProperty("--brand-primary-ink", contrastText(t.primary));
+}
+
+/* ------------------------------------------------------------------ */
+/* Editing                                                             */
+/* ------------------------------------------------------------------ */
+
+function wire() {
+  const form = $("#tab-brand");
+
+  form.addEventListener("input", (e) => {
+    const el = e.target;
+    if (el.dataset.path) set(draft, el.dataset.path, el.value);
+    else if (el.dataset.theme) {
+      draft.theme[el.dataset.theme] = el.value.toUpperCase();
+      $(`#t-${el.dataset.theme}`).value = draft.theme[el.dataset.theme];
+      livePreview();
+    } else if (el.dataset.themeHex) {
+      const key = el.dataset.themeHex;
+      const v = normHex(el.value);
+      draft.theme[key] = v ?? el.value;
+      if (v) $(`#t-${key}-pick`).value = v.toLowerCase();
+      livePreview();
+    } else if (el.dataset.c) editColour(el);
+    else if (el.dataset.t) editType(el);
+    else return;
+    setDirty(true);
+  });
+
+  // Tidy HEX fields when leaving them (#ff5a1f → #FF5A1F).
+  form.addEventListener("focusout", (e) => {
+    const el = e.target;
+    if ((el.dataset.c === "hex" || el.dataset.themeHex) && normHex(el.value)) el.value = normHex(el.value);
+    if (el.dataset.c === "rgb" && parseRgb(el.value)) {
+      el.value = parseRgb(el.value).join(" ");
+      draft.colours[Number(el.closest(".palette-row").dataset.i)].rgb = el.value;
+    }
+  });
+
+  form.addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-act]");
+    if (!b) return;
+    const colourRow = b.closest(".palette-row");
+    const typeRow = b.closest(".type-row");
+    const list = colourRow ? draft.colours : draft.typography;
+    const i = Number((colourRow ?? typeRow).dataset.i);
+    if (b.dataset.act === "cmyk") {
+      const c = draft.colours[i];
+      const rgb = parseRgb(c.rgb) ?? hexToRgb(c.hex);
+      if (!rgb) return toast("Enter a HEX or RGB value first");
+      c.cmyk = rgbToCmyk(rgb).join(" ");
+      c._cmykAuto = true;
+      colourRow.querySelector('[data-c="cmyk"]').value = c.cmyk;
+    } else if (b.dataset.act === "remove") {
+      list.splice(i, 1);
+    } else {
+      const j = b.dataset.act === "up" ? i - 1 : i + 1;
+      [list[i], list[j]] = [list[j], list[i]];
+    }
+    if (b.dataset.act !== "cmyk") colourRow ? renderColours() : renderTypes();
+    setDirty(true);
+  });
+
+  $("#b-add-colour").addEventListener("click", () => {
+    draft.colours.push({ name: "", role: "", hex: "#000000", rgb: "0 0 0", cmyk: "0 0 0 100", pantone: "", _cmykAuto: true });
+    renderColours();
+    setDirty(true);
+    $("#b-colours .palette-row:last-child [data-c=name]").focus();
+  });
+
+  $("#b-add-type").addEventListener("click", () => {
+    draft.typography.push({ role: "", label: "", family: draft.theme.fontBody, weight: 400, weights: "", sample: "The quick brown fox jumps over the lazy dog." });
+    renderTypes();
+    setDirty(true);
+    $("#b-types .type-row:last-child [data-t=role]").focus();
+  });
+
+  $("#b-discard").addEventListener("click", () => {
+    draft = structuredClone(saved);
+    draft.colours.forEach((c) => (c._cmykAuto = !c.cmyk));
+    dirty = false;
+    render();
+    $("#b-status").textContent = "Changes discarded";
+  });
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    await save();
+  });
+
+  $("#b-logo-file").addEventListener("change", async (e) => {
+    const file = e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    const type = file.type || (file.name.toLowerCase().endsWith(".svg") ? "image/svg+xml" : "");
+    try {
+      const res = await api("/api/admin/brand/logo", { method: "PUT", token, body: file, headers: { "Content-Type": type } });
+      saved.logoUrl = res.logoUrl;
+      $("#b-logo").src = res.logoUrl;
+      applyBrandChrome(saved, "Admin");
+      toast("Logo updated");
+    } catch (err) {
+      toast(err.message);
+    }
+  });
+
+  $("#b-logo-reset").addEventListener("click", async () => {
+    if (!confirm("Remove the uploaded logo and show the placeholder?")) return;
+    const res = await api("/api/admin/brand/logo", { method: "DELETE", token });
+    saved.logoUrl = res.logoUrl;
+    $("#b-logo").src = res.logoUrl;
+    applyBrandChrome(saved, "Admin");
+    toast("Logo reset");
+  });
+
+  window.addEventListener("beforeunload", (e) => {
+    if (dirty) e.preventDefault();
+  });
+}
+
+function editColour(el) {
+  const row = el.closest(".palette-row");
+  const c = draft.colours[Number(row.dataset.i)];
+  const field = el.dataset.c;
+  const fill = (rgb, { hex = true } = {}) => {
+    if (hex) {
+      c.hex = rgbToHex(rgb);
+      row.querySelector('[data-c="hex"]').value = c.hex;
+    }
+    row.querySelector('[data-c="pick"]').value = rgbToHex(rgb).toLowerCase();
+    if (field !== "rgb") {
+      c.rgb = rgb.join(" ");
+      row.querySelector('[data-c="rgb"]').value = c.rgb;
+    }
+    if (c._cmykAuto || !c.cmyk) {
+      c.cmyk = rgbToCmyk(rgb).join(" ");
+      c._cmykAuto = true;
+      row.querySelector('[data-c="cmyk"]').value = c.cmyk;
+    }
+  };
+
+  if (field === "pick") fill(hexToRgb(el.value));
+  else if (field === "hex") {
+    c.hex = el.value.trim();
+    const v = normHex(el.value);
+    if (v) {
+      c.hex = v;
+      fill(hexToRgb(v), { hex: false });
+    }
+  } else if (field === "rgb") {
+    c.rgb = el.value;
+    const rgb = parseRgb(el.value);
+    if (rgb) fill(rgb);
+  } else {
+    c[field] = el.value;
+    if (field === "cmyk") c._cmykAuto = false;
+  }
+}
+
+function editType(el) {
+  const row = el.closest(".type-row");
+  const t = draft.typography[Number(row.dataset.i)];
+  t[el.dataset.t] = el.dataset.t === "weight" ? Number(el.value) : el.value;
+  const preview = row.querySelector(".type-preview");
+  preview.style.cssText = typeStyle(t);
+  preview.textContent = t.sample || "Sample";
+}
+
+async function save() {
+  const btn = $("#b-save");
+  btn.disabled = true;
+  $("#b-status").textContent = "Saving…";
+  try {
+    const body = structuredClone(draft);
+    body.colours.forEach((c) => delete c._cmykAuto);
+    const res = await api("/api/admin/brand", { method: "PUT", token, body });
+    saved = { ...res, logoUrl: saved.logoUrl };
+    draft = structuredClone(saved);
+    draft.colours.forEach((c) => (c._cmykAuto = false));
+    dirty = false;
+    render();
+    applyBrandChrome(saved, "Admin");
+    $("#b-status").textContent = "Saved. The library now uses these settings.";
+    toast("Brand saved");
+  } catch (err) {
+    $("#b-status").textContent = err.message;
+    btn.disabled = false;
+  }
+}
+
+function setDirty(v) {
+  dirty = v;
+  $("#b-save").disabled = !v;
+  $("#b-discard").disabled = !v;
+  if (v) $("#b-status").textContent = "Unsaved changes";
+}
+
+/* ------------------------------------------------------------------ */
+/* Helpers                                                             */
+/* ------------------------------------------------------------------ */
+
+function normHex(v) {
+  let s = String(v).trim().replace(/^#?/, "#");
+  if (/^#[0-9a-f]{3}$/i.test(s)) s = "#" + [...s.slice(1)].map((ch) => ch + ch).join("");
+  return /^#[0-9a-f]{6}$/i.test(s) ? s.toUpperCase() : null;
+}
+
+function get(obj, path) {
+  return path.split(".").reduce((o, k) => o?.[k], obj);
+}
+
+function set(obj, path, value) {
+  const keys = path.split(".");
+  const last = keys.pop();
+  keys.reduce((o, k) => o[k], obj)[last] = value;
+}

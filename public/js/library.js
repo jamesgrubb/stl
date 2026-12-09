@@ -1,4 +1,4 @@
-import { $, api, copy, esc, fmtBytes, fmtDate, fmtDuration, icon, isInlineImage, KIND_LABELS, previewHtml } from "./common.js";
+import { $, api, applyBrandChrome, contrastText, copy, esc, fetchBrand, fmtBytes, fmtDate, fmtDuration, headlineHtml, icon, isInlineImage, KIND_LABELS, previewHtml } from "./common.js";
 
 const state = {
   q: "",
@@ -164,36 +164,32 @@ function closeAsset({ push = true } = {}) {
 
 /* ---------- Brand basics ---------- */
 async function renderBrand() {
-  const brand = await fetch("/brand/brand.json").then((r) => r.json());
-  if (brand.tagline) $("#tagline").textContent = brand.tagline;
-  $("#swatches").innerHTML = (brand.colours ?? [])
+  const brand = await fetchBrand();
+  applyBrandChrome(brand);
+  $("#headline").innerHTML = headlineHtml(brand.headline, brand.highlight);
+  $("#tagline").textContent = brand.tagline;
+  $("#swatches").innerHTML = brand.colours
     .map(
       (c) => `<div class="swatch">
-        <div class="chip" style="background:${esc(c.hex)};color:${contrastText(c.hex)}">${esc(c.role ?? "")}</div>
+        <div class="chip" style="background:${esc(c.hex)};color:${contrastText(c.hex)}">${esc(c.role)}</div>
         <div class="info">
           <strong>${esc(c.name)}</strong>
-          ${["hex", "rgb", "cmyk", "pantone"]
-            .filter((k) => c[k])
-            .map((k) => `<span class="code"><span>${k.toUpperCase()}</span><button data-copy="${esc(c[k])}" title="Copy ${k}">${esc(c[k])}</button></span>`)
+          ${[["HEX", c.hex], ["RGB", c.rgb], ["CMYK", c.cmyk], ["Pantone", c.pantone]]
+            .filter(([, v]) => v)
+            .map(([k, v]) => `<span class="code"><span>${k}</span><button data-copy="${esc(v)}" title="Copy ${k}">${esc(v)}</button></span>`)
             .join("")}
         </div>
       </div>`
     )
     .join("");
-  $("#typography").innerHTML = (brand.typography ?? [])
+  $("#typography").innerHTML = brand.typography
     .map(
       (t) => `<div class="type-specimen">
-        <span class="label">${esc(t.role)} · ${esc(t.label ?? t.family)} · ${esc(t.weights)}</span>
+        <span class="label">${esc(t.role)} · ${esc(t.label || t.family)}${t.weights ? ` · ${esc(t.weights)}` : ""}</span>
         <span class="sample" style="font-family:'${esc(t.family)}', var(--font-body);font-weight:${Number(t.weight) || 400}">${esc(t.sample)}</span>
       </div>`
     )
     .join("");
-}
-
-function contrastText(hex) {
-  const n = parseInt(hex.replace("#", ""), 16);
-  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-  return 0.299 * r + 0.587 * g + 0.114 * b > 150 ? "#111" : "#fff";
 }
 
 function showView() {

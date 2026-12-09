@@ -2,8 +2,9 @@
    BRAND THEME — the only stylesheet that should change for a rebrand.
    Everything in app.css reads these tokens.
 
-   PLACEHOLDER VALUES: replace with the Spark The Launch brand
-   (colours, typefaces, radius, logo in /brand/logo.svg).
+   The colours and fonts below are defaults only. The live values are
+   edited on the admin page (Brand tab) and served from /api/brand.css,
+   which loads after this file and overrides them.
    ===================================================================== */
 
 /* Brand typeface: Industry (Fort Foundry), served by the Adobe Fonts kit
@@ -18,15 +19,16 @@
   --brand-primary-ink: #160700;  /* text that sits on --brand-primary */
   --brand-secondary: #ffc23d;    /* supporting colour: accents, gradient end */
 
-  /* Surfaces & text (derived; tweak if the brand is light-first) */
+  /* Surfaces & text, derived from ink (background) and paper (text) so any
+     brand palette works, light or dark. */
   --bg: var(--brand-ink);
-  --surface: #17181e;
-  --surface-2: #1f2129;
-  --surface-3: #2a2c36;
-  --line: #2d2f3a;
+  --surface: color-mix(in srgb, var(--brand-ink) 94%, var(--brand-paper));
+  --surface-2: color-mix(in srgb, var(--brand-ink) 89%, var(--brand-paper));
+  --surface-3: color-mix(in srgb, var(--brand-ink) 82%, var(--brand-paper));
+  --line: color-mix(in srgb, var(--brand-ink) 84%, var(--brand-paper));
   --text: var(--brand-paper);
-  --text-muted: #a3a3ad;
-  --text-faint: #6d6e7a;
+  --text-muted: color-mix(in srgb, var(--brand-paper) 66%, var(--brand-ink));
+  --text-faint: color-mix(in srgb, var(--brand-paper) 44%, var(--brand-ink));
   --focus: var(--brand-secondary);
   --danger: #ff4d5e;
   --success: #3ccf8e;

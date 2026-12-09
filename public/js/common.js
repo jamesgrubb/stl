@@ -105,3 +105,62 @@ export async function copy(text, msg = "Copied") {
   await navigator.clipboard.writeText(text);
   toast(msg);
 }
+
+/* ---------- Brand ---------- */
+
+export const fetchBrand = () => api("/api/brand");
+
+/** Put the brand name and logo into the header and tab title. */
+export function applyBrandChrome(brand, pageTitle = "Brand Library") {
+  document.querySelectorAll("[data-brand-name]").forEach((el) => (el.textContent = brand.name));
+  document.querySelectorAll("[data-brand-logo]").forEach((el) => (el.src = brand.logoUrl));
+  document.querySelector('link[rel="icon"]')?.setAttribute("href", brand.logoUrl);
+  document.title = `${brand.name} — ${pageTitle}`;
+}
+
+/** Headline HTML with the highlighted words wrapped in the gradient span. */
+export function headlineHtml(headline, highlight) {
+  const i = highlight ? headline.indexOf(highlight) : -1;
+  if (i === -1) return esc(headline);
+  return `${esc(headline.slice(0, i))}<span class="glow">${esc(highlight)}</span>${esc(headline.slice(i + highlight.length))}`;
+}
+
+/* ---------- Colour conversion ---------- */
+
+export function hexToRgb(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex).trim());
+  if (!m) return null;
+  const n = parseInt(m[1], 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+export function rgbToHex([r, g, b]) {
+  return "#" + [r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("").toUpperCase();
+}
+
+/** Parse "255 90 31", "255,90,31" or "rgb(255, 90, 31)". */
+export function parseRgb(s) {
+  const parts = String(s).match(/\d{1,3}/g);
+  if (!parts || parts.length !== 3) return null;
+  const v = parts.map(Number);
+  return v.every((n) => n <= 255) ? v : null;
+}
+
+/** Straight RGB→CMYK conversion. A starting point only: print CMYK comes from the brand guidelines. */
+export function rgbToCmyk([r, g, b]) {
+  const [R, G, B] = [r / 255, g / 255, b / 255];
+  const k = 1 - Math.max(R, G, B);
+  if (k >= 1) return [0, 0, 0, 100];
+  const c = (1 - R - k) / (1 - k);
+  const m = (1 - G - k) / (1 - k);
+  const y = (1 - B - k) / (1 - k);
+  return [c, m, y, k].map((v) => Math.round(v * 100));
+}
+
+/** Near-black or white: whichever has the higher WCAG contrast ratio against the colour. */
+export function contrastText(hex) {
+  const rgb = hexToRgb(hex) ?? [0, 0, 0];
+  const lin = (v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  const L = 0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2]);
+  return (L + 0.05) / 0.05 >= 1.05 / (L + 0.05) ? "#111111" : "#FFFFFF";
+}

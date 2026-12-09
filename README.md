@@ -13,17 +13,17 @@ A brand asset library for logos, video, SVG, PNG, PDFs, fonts, templates and zip
 
 ```
 public/
-  css/theme.css      ← BRAND TOKENS: colours, fonts, radius (the only CSS to change for the brand)
-  brand/logo.svg     ← brand mark used in the header and favicon
-  brand/brand.json   ← colours (HEX/RGB/CMYK/Pantone) and type shown on "Brand basics"
+  css/theme.css      default theme tokens (live values come from /api/brand.css)
+  js/brand-editor.js Brand tab on the admin page
   css/app.css        layout & components (reads theme.css)
   index.html, js/library.js   public library
   admin.html, js/admin.js     upload & manage
 src/
   index.ts   routes, upload, file streaming, hourly cleanup
+  brand.ts   brand settings: defaults, validation, generated theme CSS
   auth.ts    admin token check
   kinds.ts   file-type detection
-migrations/0001_init.sql      D1 schema
+migrations/                   D1 schema (0001 assets, 0002 settings)
 ```
 
 ## How large uploads work
@@ -90,11 +90,31 @@ Book 400, Medium 500, Demi 600, Bold 700 and Black 800, and only serves these do
 **Add any custom domain** at fonts.adobe.com → My Adobe Fonts → Web Projects, or the font
 falls back to Helvetica/Arial there.
 
-## Applying the brand
+## Editing the brand
 
-The current look is a **placeholder**. When the brand guidelines arrive:
+Sign in at `/admin.html` and open the **Brand** tab. Everything there is saved to D1 (`settings` table) and
+used by the live site straight away, with no redeploy:
 
-1. Set the colours, fonts and radius in `public/css/theme.css`, and add `@font-face` rules for the brand typefaces.
-2. Replace `public/brand/logo.svg`.
-3. Fill in `public/brand/brand.json` (palette values and typography).
-4. Adjust the hero line and tagline in `public/index.html`, and categories in `src/types.ts`, if needed.
+- **Identity:** brand name, tagline, headline (and which words get the gradient), and the logo (SVG/PNG/WebP, stored in R2).
+- **Site colours & fonts:** primary, secondary, background and text colours, plus the headline and body font. Surfaces,
+  borders and muted text are derived from the background and text colours, so light or dark palettes both work.
+  Text on the primary colour is picked automatically for contrast.
+- **Colour palette:** each colour's name, role, HEX, RGB, CMYK and Pantone, shown on Brand basics with copy buttons.
+  Typing HEX or RGB fills in the other, and CMYK is calculated as a starting point until you type the print value.
+- **Typography:** specimens for Brand basics (role, label, font, weight, sample text).
+
+Fonts must be in the Adobe Fonts kit (see above) to render.
+
+The site loads `/api/brand.css` after `css/theme.css`, so the saved colours and fonts override the defaults in
+`theme.css`. Radius and other layout tokens still live in `theme.css`.
+
+## API additions
+
+| Method & path | Auth | Purpose |
+| --- | --- | --- |
+| `GET /api/brand` | – | Brand settings JSON |
+| `GET /api/brand.css` | – | Theme tokens as CSS |
+| `GET /api/brand/logo` | – | Current logo (placeholder until one is uploaded) |
+| `PUT /api/admin/brand` | admin | Save settings (validated) |
+| `PUT /api/admin/brand/logo` | admin | Upload logo (SVG/PNG/WebP, under 2 MB) |
+| `DELETE /api/admin/brand/logo` | admin | Back to the placeholder |

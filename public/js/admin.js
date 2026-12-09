@@ -1,4 +1,5 @@
 import { $, api, esc, fmtBytes, fmtDate, previewHtml, toast } from "./common.js";
+import { initBrandEditor } from "./brand-editor.js";
 
 const PARALLEL_PARTS = 4; // chunks in flight per file
 const PART_RETRIES = 4;
@@ -500,7 +501,21 @@ async function boot() {
   $("#max-size").textContent = fmtBytes(meta.maxUploadBytes);
   $("#default-category").innerHTML += meta.categories.map((c) => `<option value="${c.id}">${esc(c.label)}</option>`).join("");
   loadManage();
+  initBrandEditor(token).catch((e) => toast(`Brand settings failed to load: ${e.message}`));
+  showTab(location.hash === "#brand" ? "brand" : "assets");
 }
+
+function showTab(name) {
+  for (const b of document.querySelectorAll("[data-tab]")) b.setAttribute("aria-selected", b.dataset.tab === name);
+  $("#tab-assets").hidden = name !== "assets";
+  $("#tab-brand").hidden = name !== "brand";
+  history.replaceState(null, "", name === "brand" ? "#brand" : location.pathname);
+}
+
+document.querySelector(".tabs").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-tab]");
+  if (b) showTab(b.dataset.tab);
+});
 
 if (token && (await checkToken(token))) boot();
 else $("#login").hidden = false;
