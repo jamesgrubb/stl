@@ -101,6 +101,9 @@ used by the live site straight away, with no redeploy:
   Text on the primary colour is picked automatically for contrast.
 - **Colour palette:** each colour's name, role, HEX, RGB, CMYK and Pantone, shown on Brand basics with copy buttons.
   Typing HEX or RGB fills in the other, and CMYK is calculated as a starting point until you type the print value.
+  RGB and CMYK have one box per channel, so you can Tab between them; pasting "86 31 48 7" into the first box fills them all.
+- **Swatches download:** Brand basics has a *Download swatches (.ase)* button (plus CMYK-only and RGB-only),
+  for Illustrator, InDesign and Photoshop. It is built from the palette, so it always matches what's saved.
 - **Typography:** specimens for Brand basics (role, label, font, weight, sample text).
 
 Fonts must be in the Adobe Fonts kit (see above) to render.
@@ -131,6 +134,7 @@ deliberately not offered as a tool.
 | --- | --- | --- |
 | `GET /api/brand` | – | Brand settings JSON |
 | `GET /api/brand.css` | – | Theme tokens as CSS |
+| `GET /api/brand/swatches.ase?model=both\|cmyk\|rgb` | – | Palette as an Adobe Swatch Exchange file |
 | `GET /api/brand/logo` | – | Current logo (placeholder until one is uploaded) |
 | `PUT /api/admin/brand` | admin | Save settings (validated) |
 | `PUT /api/admin/brand/logo` | admin | Upload logo (SVG/PNG/WebP, under 2 MB) |

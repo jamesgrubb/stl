@@ -82,8 +82,16 @@
         <a class="btn primary" href="/admin.html#brand">Edit brand</a>
       </div>
       <div>
-        <h2>Colour</h2>
+        <div class="section-head">
+          <h2>Colour</h2>
+          <div class="swatch-download">
+            <a class="btn small" href="/api/brand/swatches.ase" download>Download swatches (.ase)</a>
+            <a class="link-small" href="/api/brand/swatches.ase?model=cmyk" download>CMYK only</a>
+            <a class="link-small" href="/api/brand/swatches.ase?model=rgb" download>RGB only</a>
+          </div>
+        </div>
         <div class="swatches" id="swatches"></div>
+        <p class="hint">For Illustrator, InDesign and Photoshop: Swatches panel → menu → Open Swatch Library → Other Library.</p>
       </div>
       <div>
         <h2>Typography</h2>

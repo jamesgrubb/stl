@@ -305,12 +305,18 @@ input[type="color"]::-moz-color-swatch { border: 0; border-radius: calc(var(--ra
 .palette, .type-rows { display: grid; gap: 8px; margin-bottom: 12px; }
 .palette-head, .palette-row {
   display: grid; gap: 8px; align-items: center;
-  grid-template-columns: 40px minmax(120px, 1.4fr) minmax(90px, 1fr) 100px minmax(110px, 1fr) minmax(130px, 1.1fr) minmax(100px, 1fr) auto;
+  grid-template-columns: 40px minmax(110px, 1.2fr) minmax(80px, .8fr) 92px minmax(150px, 1fr) minmax(220px, 1.3fr) minmax(90px, .8fr) auto;
 }
 .palette-head { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--text-faint); font-weight: 600; padding: 0 2px; }
 .palette-row input[type="color"] { width: 40px; height: 38px; }
 .palette-row .input { padding: 8px 10px; }
 .cmyk-cell { display: flex; gap: 2px; align-items: center; }
+.cmyk-cell .chan-group { flex: 1; }
+.chan-group { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px; min-width: 0; }
+.chan { position: relative; display: block; min-width: 0; }
+.chan span { position: absolute; top: 2px; left: 5px; font-size: 9px; font-weight: 600; letter-spacing: .05em; color: var(--text-faint); pointer-events: none; }
+.palette-row .chan .input { width: 100%; padding: 13px 4px 3px; text-align: center; font-size: 13px; }
+@media (max-width: 1000px) { .palette-row .chan-group, .palette-row [data-c="hex"], .palette-row [data-c="pantone"] { grid-column: span 3; } .palette-row .cmyk-cell { grid-column: 1 / -1; } }
 .row-actions { display: flex; gap: 0; }
 .icon-btn.danger:hover { color: var(--danger); }
 .icon-btn:disabled { opacity: .3; cursor: default; }
@@ -361,3 +367,9 @@ body.has-admin-bar main { padding-bottom: 72px; }
 }
 .edit-cta[hidden] { display: none; }
 .edit-cta p { margin: 0; color: var(--text-muted); }
+
+/* Brand basics: colour heading with swatch downloads */
+.section-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; }
+.swatch-download { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.link-small { font-size: 13px; color: var(--text-muted, inherit); text-decoration: underline; text-underline-offset: 3px; }
+.link-small:hover { color: var(--text); }

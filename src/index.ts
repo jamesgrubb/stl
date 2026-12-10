@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { brandAse, type AseModel } from "./ase";
 import { requireAdmin } from "./auth";
 import { brandCss, BrandError, DEFAULT_LOGO_SVG, loadBrand, saveBrand, validateBrand } from "./brand";
 import { extOf, kindFor, normaliseMime, safeFileName } from "./kinds";
@@ -117,6 +118,21 @@ app.get("/api/brand.css", async (c) => {
   return c.body(brandCss(brand), 200, {
     "Content-Type": "text/css; charset=utf-8",
     "Cache-Control": "no-cache",
+  });
+});
+
+// Brand palette as Adobe Swatch Exchange, for Illustrator, InDesign and Photoshop.
+app.get("/api/brand/swatches.ase", async (c) => {
+  const q = c.req.query("model");
+  const model: AseModel = q === "cmyk" || q === "rgb" ? q : "both";
+  const brand = await loadBrand(c.env);
+  const slug = brand.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "brand";
+  const name = `${slug}-swatches${model === "both" ? "" : `-${model}`}.ase`;
+  return c.body(brandAse(brand, model), 200, {
+    "Content-Type": "application/octet-stream",
+    "Content-Disposition": `attachment; filename="${name}"`,
+    "Cache-Control": "no-cache",
+    "X-Content-Type-Options": "nosniff",
   });
 });
 

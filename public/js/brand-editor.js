@@ -58,9 +58,9 @@ function renderColours() {
         <input class="input" data-c="name" value="${esc(c.name)}" placeholder="Name" aria-label="Colour ${i + 1} name" maxlength="60">
         <input class="input" data-c="role" value="${esc(c.role)}" placeholder="Primary" aria-label="Colour ${i + 1} role" maxlength="40">
         <input class="input mono" data-c="hex" value="${esc(c.hex)}" placeholder="#000000" aria-label="Colour ${i + 1} HEX" maxlength="7" spellcheck="false">
-        <input class="input mono" data-c="rgb" value="${esc(c.rgb)}" placeholder="0 0 0" aria-label="Colour ${i + 1} RGB" maxlength="40" spellcheck="false">
+        <div class="chan-group" role="group" aria-label="Colour ${i + 1} RGB">${channels(c.rgb, "rgb", i)}</div>
         <div class="cmyk-cell">
-          <input class="input mono" data-c="cmyk" value="${esc(c.cmyk)}" placeholder="0 0 0 100" aria-label="Colour ${i + 1} CMYK" maxlength="40" spellcheck="false">
+          <div class="chan-group" role="group" aria-label="Colour ${i + 1} CMYK">${channels(c.cmyk, "cmyk", i)}</div>
           <button type="button" class="icon-btn" data-act="cmyk" title="Recalculate CMYK from RGB" aria-label="Recalculate CMYK for colour ${i + 1}">↻</button>
         </div>
         <input class="input" data-c="pantone" value="${esc(c.pantone)}" placeholder="e.g. 1655 C" aria-label="Colour ${i + 1} Pantone" maxlength="60">
@@ -72,6 +72,32 @@ function renderColours() {
       </div>`
     )
     .join("");
+}
+
+// RGB and CMYK are edited as one box per channel (tab between them); the brand keeps them as "R G B" / "C M Y K".
+const CHANNELS = { rgb: ["R", "G", "B"], cmyk: ["C", "M", "Y", "K"] };
+
+function channels(value, field, i) {
+  const parts = splitNums(value);
+  const max = field === "rgb" ? 255 : 100;
+  return CHANNELS[field]
+    .map(
+      (ch, k) => `<label class="chan"><span aria-hidden="true">${ch}</span><input class="input mono" data-c="${field}" data-ch="${k}" value="${esc(parts[k] ?? "")}" inputmode="decimal" maxlength="24" placeholder="${field === "rgb" ? "0" : k === 3 ? "100" : "0"}" aria-label="Colour ${i + 1} ${ch} (0–${max})" spellcheck="false"></label>`
+    )
+    .join("");
+}
+
+function splitNums(v) {
+  return String(v ?? "").match(/\d+(?:\.\d+)?/g) ?? [];
+}
+
+function readGroup(row, field) {
+  return [...row.querySelectorAll(`[data-c="${field}"]`)].map((x) => x.value.trim()).filter(Boolean).join(" ");
+}
+
+function writeGroup(row, field, value) {
+  const parts = splitNums(value);
+  row.querySelectorAll(`[data-c="${field}"]`).forEach((x, k) => (x.value = parts[k] ?? ""));
 }
 
 function renderTypes() {
@@ -143,10 +169,6 @@ function wire() {
   form.addEventListener("focusout", (e) => {
     const el = e.target;
     if ((el.dataset.c === "hex" || el.dataset.themeHex) && normHex(el.value)) el.value = normHex(el.value);
-    if (el.dataset.c === "rgb" && parseRgb(el.value)) {
-      el.value = parseRgb(el.value).join(" ");
-      draft.colours[Number(el.closest(".palette-row").dataset.i)].rgb = el.value;
-    }
   });
 
   form.addEventListener("click", (e) => {
@@ -162,7 +184,7 @@ function wire() {
       if (!rgb) return toast("Enter a HEX or RGB value first");
       c.cmyk = rgbToCmyk(rgb).join(" ");
       c._cmykAuto = true;
-      colourRow.querySelector('[data-c="cmyk"]').value = c.cmyk;
+      writeGroup(colourRow, "cmyk", c.cmyk);
     } else if (b.dataset.act === "remove") {
       list.splice(i, 1);
     } else {
@@ -242,14 +264,26 @@ function editColour(el) {
     row.querySelector('[data-c="pick"]').value = rgbToHex(rgb).toLowerCase();
     if (field !== "rgb") {
       c.rgb = rgb.join(" ");
-      row.querySelector('[data-c="rgb"]').value = c.rgb;
+      writeGroup(row, "rgb", c.rgb);
     }
     if (c._cmykAuto || !c.cmyk) {
       c.cmyk = rgbToCmyk(rgb).join(" ");
       c._cmykAuto = true;
-      row.querySelector('[data-c="cmyk"]').value = c.cmyk;
+      writeGroup(row, "cmyk", c.cmyk);
     }
   };
+
+  // Pasting "86 31 48 7" into one channel box spreads it across the boxes from there on.
+  if (el.dataset.ch != null) {
+    const parts = splitNums(el.value);
+    if (parts.length > 1) {
+      const boxes = [...row.querySelectorAll(`[data-c="${field}"]`)];
+      const start = Number(el.dataset.ch);
+      parts.slice(0, boxes.length - start).forEach((p, k) => (boxes[start + k].value = p));
+      boxes[Math.min(boxes.length - 1, start + parts.length - 1)].focus();
+    }
+  }
+  const value = el.dataset.ch != null ? readGroup(row, field) : el.value;
 
   if (["pick", "hex", "rgb"].includes(field)) c._hexFromCmyk = false;
   if (field === "pick") fill(hexToRgb(el.value));
@@ -261,22 +295,22 @@ function editColour(el) {
       fill(hexToRgb(v), { hex: false });
     }
   } else if (field === "rgb") {
-    c.rgb = el.value;
-    const rgb = parseRgb(el.value);
+    c.rgb = value;
+    const rgb = parseRgb(value);
     if (rgb) fill(rgb);
   } else {
-    c[field] = el.value;
+    c[field] = value;
     if (field === "cmyk") {
       c._cmykAuto = false;
       // A colour with no screen value yet (new, or still the default black) takes HEX/RGB from its CMYK.
-      const cmyk = parseCmyk(el.value);
+      const cmyk = parseCmyk(value);
       if (cmyk && (c._hexFromCmyk || isUnsetBlack(c))) {
         const rgb = cmykToRgb(cmyk);
         c.hex = rgbToHex(rgb);
         c.rgb = rgb.join(" ");
         c._hexFromCmyk = true;
         row.querySelector('[data-c="hex"]').value = c.hex;
-        row.querySelector('[data-c="rgb"]').value = c.rgb;
+        writeGroup(row, "rgb", c.rgb);
         row.querySelector('[data-c="pick"]').value = c.hex.toLowerCase();
       }
     }
