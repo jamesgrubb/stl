@@ -120,6 +120,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .preview img, .preview video { width: 100%; height: 100%; object-fit: contain; padding: 14px; }
 .preview.cover img { object-fit: cover; padding: 0; }
 .preview.checker { background-color: #fff; background-image: conic-gradient(#e7e7e7 25%, transparent 0 50%, #e7e7e7 0 75%, transparent 0); background-size: 16px 16px; }
+/* Light (white) artwork with transparency: a dark checkerboard so it stays visible */
+.preview.checker.on-dark { background-color: #1b1c20; background-image: conic-gradient(#2a2b31 25%, transparent 0 50%, #2a2b31 0 75%, transparent 0); }
 .preview.light { background: var(--preview-light); }
 .preview.dark { background: var(--preview-dark); }
 .preview .fileicon { display: grid; justify-items: center; gap: 6px; color: var(--text-faint); font: 700 13px var(--font-mono); text-transform: uppercase; }

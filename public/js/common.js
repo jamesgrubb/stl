@@ -93,6 +93,51 @@ export function previewHtml(a, { bg = "checker" } = {}) {
   return `<div class="${cls}">${inner}${play}</div>`;
 }
 
+/* ---------- Light artwork on the transparency checkerboard ---------- */
+// A white or very light logo with a transparent background disappears on the light checkerboard.
+// When such a preview loads, its checkerboard switches to the dark one (.on-dark). Light/Dark choices are untouched.
+
+const toneCache = new Map(); // image URL -> true (light artwork) | false
+
+export function isLightArtwork(img) {
+  const n = 48;
+  const scale = Math.min(1, n / Math.max(img.naturalWidth || n, img.naturalHeight || n));
+  const w = Math.max(1, Math.round((img.naturalWidth || n) * scale));
+  const h = Math.max(1, Math.round((img.naturalHeight || n) * scale));
+  const ctx = Object.assign(document.createElement("canvas"), { width: w, height: h }).getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0, w, h);
+  const d = ctx.getImageData(0, 0, w, h).data;
+  let opaque = 0, light = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] < 32) continue;
+    opaque++;
+    const lin = (v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    if (0.2126 * lin(d[i]) + 0.7152 * lin(d[i + 1]) + 0.0722 * lin(d[i + 2]) > 0.6) light++; // contrast with white under ~1.6:1
+  }
+  const pixels = d.length / 4;
+  // Needs real transparency (otherwise it brings its own background) and mostly light ink.
+  return opaque > 0 && opaque < pixels * 0.97 && light / opaque >= 0.8;
+}
+
+function checkTone(img) {
+  const box = img.closest(".preview");
+  if (!box || !img.naturalWidth) return;
+  let light = toneCache.get(img.src);
+  if (light === undefined) {
+    try {
+      light = isLightArtwork(img);
+    } catch {
+      light = false; // e.g. a cross-origin image the canvas can't read
+    }
+    toneCache.set(img.src, light);
+  }
+  box.classList.toggle("on-dark", light);
+}
+
+document.addEventListener("load", (e) => e.target instanceof HTMLImageElement && checkTone(e.target), true);
+// Images that finished loading before this ran (or came from cache) don't fire "load" again.
+new MutationObserver(() => document.querySelectorAll(".preview img").forEach((img) => img.complete && checkTone(img))).observe(document.documentElement, { childList: true, subtree: true });
+
 export function toast(msg) {
   document.querySelector(".toast")?.remove();
   const el = document.createElement("div");

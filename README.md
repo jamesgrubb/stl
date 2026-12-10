@@ -109,6 +109,13 @@ Browsers can't draw PostScript, so EPS thumbnails come from the preview picture 
 An EPS saved with *Preview: None* shows a file icon, and the upload queue says how to fix it. For EPS files already
 in the library, *Edit → Make preview from the EPS* builds the thumbnail, reading only the bytes it needs.
 
+## White logos
+
+Previews of transparent artwork sit on a light checkerboard. If a preview is mostly white or very pale with a
+transparent background (a reversed-out logo), it automatically gets a dark checkerboard instead, so it stays visible.
+This runs in the browser as each preview loads (`isLightArtwork` in `public/js/common.js`). Choosing *Light* or *Dark*
+in the preview toggle still overrides it.
+
 ## Fonts
 
 The brand typeface **Industry** (Fort Foundry) loads from the Adobe Fonts web kit `asv0kqd`
