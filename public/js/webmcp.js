@@ -6,7 +6,7 @@
 // WebMCP is a draft (W3C Web Machine Learning CG). Drafts have exposed it as
 // document.modelContext and as navigator.modelContext, so both are checked.
 
-import { api, fetchBrand, hexToRgb, parseRgb, rgbToCmyk, rgbToHex } from "./common.js";
+import { api, cmykToRgb, fetchBrand, hexToRgb, parseCmyk, parseRgb, rgbToCmyk, rgbToHex } from "./common.js";
 
 const CATEGORY_IDS = ["logos", "icons", "imagery", "video", "social", "templates", "typography", "guidelines", "other"];
 const KINDS = ["image", "vector", "video", "audio", "document", "font", "archive", "design", "other"];
@@ -232,7 +232,7 @@ export function registerAdminTools(token, hooks) {
       name: "add_brand_colour",
       title: "Add a brand colour",
       description:
-        "Add a colour to the brand palette shown on Brand basics. Give hex or rgb; the other is filled in. CMYK is calculated if not given, which is only approximate: pass the print value from the guidelines when known.",
+        "Add a colour to the brand palette shown on Brand basics. Give hex, rgb or cmyk; the missing values are filled in. Calculated CMYK is only approximate: pass the print value from the guidelines when known.",
       inputSchema: {
         type: "object",
         properties: { name: { type: "string", maxLength: 60 }, ...colourProps, position: { type: "integer", minimum: 1, description: "1-based place in the palette; default last" } },
@@ -450,11 +450,17 @@ function buildColour(base, input, { keepCmyk = false } = {}) {
     rgb = parseRgb(input.rgb);
     if (!rgb) throw new Error(`"${input.rgb}" is not an RGB value like "255 90 31"`);
   }
+  if (!rgb && input.cmyk !== undefined && (!c.hex || c.hex.toUpperCase() === "#000000")) {
+    // Only CMYK given for a colour with no screen value: derive one.
+    const cmyk = parseCmyk(input.cmyk);
+    if (!cmyk) throw new Error(`"${input.cmyk}" is not a CMYK value like "0 75 95 0"`);
+    rgb = cmykToRgb(cmyk);
+  }
   if (rgb) {
     c.hex = rgbToHex(rgb);
     c.rgb = rgb.join(" ");
   }
-  if (!c.hex) throw new Error("Give the colour as hex or rgb");
+  if (!c.hex) throw new Error("Give the colour as hex, rgb or cmyk");
   if (input.cmyk !== undefined) c.cmyk = input.cmyk;
   else if (!keepCmyk || !c.cmyk) c.cmyk = rgbToCmyk(hexToRgb(c.hex)).join(" ");
   return c;

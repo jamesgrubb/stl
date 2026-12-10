@@ -157,6 +157,19 @@ export function rgbToCmyk([r, g, b]) {
   return [c, m, y, k].map((v) => Math.round(v * 100));
 }
 
+/** Parse "86 31 48 7", "86,31,48,7" or "C86 M31 Y48 K7" (percentages). */
+export function parseCmyk(s) {
+  const parts = String(s).match(/\d{1,3}(\.\d+)?/g);
+  if (!parts || parts.length !== 4) return null;
+  const v = parts.map(Number);
+  return v.every((n) => n <= 100) ? v : null;
+}
+
+/** Straight CMYK→RGB, for showing a print colour on screen when no screen value was given. */
+export function cmykToRgb([c, m, y, k]) {
+  return [c, m, y].map((v) => Math.round(255 * (1 - v / 100) * (1 - k / 100)));
+}
+
 /** Near-black or white: whichever has the higher WCAG contrast ratio against the colour. */
 export function contrastText(hex) {
   const rgb = hexToRgb(hex) ?? [0, 0, 0];

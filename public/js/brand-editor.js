@@ -1,5 +1,5 @@
 // Brand tab on the admin page: edit name, theme colours, palette, typography and logo.
-import { $, api, applyBrandChrome, contrastText, esc, fetchBrand, hexToRgb, parseRgb, rgbToCmyk, rgbToHex, toast } from "./common.js";
+import { $, api, applyBrandChrome, cmykToRgb, contrastText, esc, fetchBrand, hexToRgb, parseCmyk, parseRgb, rgbToCmyk, rgbToHex, toast } from "./common.js";
 
 const THEME_FIELDS = [
   ["primary", "Primary", "Buttons and highlights"],
@@ -251,6 +251,7 @@ function editColour(el) {
     }
   };
 
+  if (["pick", "hex", "rgb"].includes(field)) c._hexFromCmyk = false;
   if (field === "pick") fill(hexToRgb(el.value));
   else if (field === "hex") {
     c.hex = el.value.trim();
@@ -265,7 +266,20 @@ function editColour(el) {
     if (rgb) fill(rgb);
   } else {
     c[field] = el.value;
-    if (field === "cmyk") c._cmykAuto = false;
+    if (field === "cmyk") {
+      c._cmykAuto = false;
+      // A colour with no screen value yet (new, or still the default black) takes HEX/RGB from its CMYK.
+      const cmyk = parseCmyk(el.value);
+      if (cmyk && (c._hexFromCmyk || isUnsetBlack(c))) {
+        const rgb = cmykToRgb(cmyk);
+        c.hex = rgbToHex(rgb);
+        c.rgb = rgb.join(" ");
+        c._hexFromCmyk = true;
+        row.querySelector('[data-c="hex"]').value = c.hex;
+        row.querySelector('[data-c="rgb"]').value = c.rgb;
+        row.querySelector('[data-c="pick"]').value = c.hex.toLowerCase();
+      }
+    }
   }
 }
 
@@ -284,7 +298,7 @@ async function save() {
   $("#b-status").textContent = "Saving…";
   try {
     const body = structuredClone(draft);
-    body.colours.forEach((c) => delete c._cmykAuto);
+    body.colours.forEach((c) => (delete c._cmykAuto, delete c._hexFromCmyk));
     const res = await api("/api/admin/brand", { method: "PUT", token, body });
     saved = { ...res, logoUrl: saved.logoUrl };
     draft = structuredClone(saved);
@@ -310,6 +324,11 @@ function setDirty(v) {
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
 /* ------------------------------------------------------------------ */
+
+/** Still the placeholder black a new colour starts with, while its CMYK says otherwise. */
+function isUnsetBlack(c) {
+  return (c.hex || "").toUpperCase() === "#000000" && parseCmyk(c.cmyk)?.[3] !== 100;
+}
 
 function normHex(v) {
   let s = String(v).trim().replace(/^#?/, "#");
