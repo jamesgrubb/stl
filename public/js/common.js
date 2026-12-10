@@ -84,8 +84,7 @@ export function isInlineImage(a) {
 /** Small preview (card / table). */
 export function previewHtml(a, { bg = "checker" } = {}) {
   const src = a.thumbUrl || (isInlineImage(a) && (a.kind === "vector" || a.sizeBytes < 2_000_000) ? a.url : null);
-  const cover = a.kind === "video" || (a.kind === "image" && !/^(png|svg|gif|webp)$/.test(a.extension));
-  const cls = ["preview", cover && src ? "cover" : "", a.kind === "video" ? "dark" : src ? bg : ""].join(" ");
+  const cls = ["preview", a.kind === "video" ? "dark" : src ? bg : ""].join(" ");
   const inner = src
     ? `<img src="${esc(src)}" alt="" loading="lazy" decoding="async">`
     : `<span class="fileicon">${icon(KIND_ICON[a.kind] ?? "file", 36)}${esc(a.extension || a.kind)}</span>`;

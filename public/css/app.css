@@ -108,7 +108,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   transition: border-color .15s, transform .15s;
 }
 .card:hover { border-color: var(--text-faint); transform: translateY(-2px); }
-.card .preview { aspect-ratio: 4 / 3; }
+.card .preview { aspect-ratio: 1; }
 .card .body { padding: 12px 14px 14px; display: grid; gap: 4px; }
 .card .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card .meta { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--text-faint); }
@@ -117,8 +117,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
   position: relative; display: grid; place-items: center; overflow: hidden;
   background: var(--surface-2);
 }
-.preview img, .preview video { width: 100%; height: 100%; object-fit: contain; padding: 14px; }
-.preview.cover img { object-fit: cover; padding: 0; }
+/* Thumbnails: square frame, whole image centred with breathing room (no cropping, photos and video included) */
+.preview img, .preview video { width: 100%; height: 100%; object-fit: contain; object-position: center; padding: 12%; }
 .preview.checker { background-color: #fff; background-image: conic-gradient(#e7e7e7 25%, transparent 0 50%, #e7e7e7 0 75%, transparent 0); background-size: 16px 16px; }
 /* Light (white) artwork with transparency: a dark checkerboard so it stays visible */
 .preview.checker.on-dark { background-color: #1b1c20; background-image: conic-gradient(#2a2b31 25%, transparent 0 50%, #2a2b31 0 75%, transparent 0); }
@@ -223,7 +223,7 @@ textarea.input { min-height: 72px; resize: vertical; }
 .queue { display: grid; gap: 12px; margin-top: 20px; }
 .qitem { display: grid; grid-template-columns: 72px 1fr auto; gap: 16px; align-items: start; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); }
 .qitem .preview { width: 72px; height: 72px; border-radius: var(--radius-sm); }
-.qitem .preview img { padding: 4px; }
+.qitem .preview img { padding: 10%; }
 .qitem .fields { display: grid; grid-template-columns: 2fr 1fr 2fr; gap: 10px; }
 @media (max-width: 800px) { .qitem .fields { grid-template-columns: 1fr; } }
 .qitem .status { font-size: 13px; color: var(--text-muted); display: flex; gap: 10px; align-items: center; margin-top: 10px; }
@@ -236,8 +236,8 @@ textarea.input { min-height: 72px; resize: vertical; }
 .table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .table th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--text-faint); font-weight: 600; padding: 8px 10px; border-bottom: 1px solid var(--line); }
 .table td { padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
-.table .thumb { width: 48px; height: 36px; border-radius: 4px; }
-.table .thumb img { padding: 2px; }
+.table .thumb { width: 44px; height: 44px; border-radius: 4px; }
+.table .thumb .preview img { padding: 10%; }
 .table td.num { font-variant-numeric: tabular-nums; color: var(--text-muted); white-space: nowrap; }
 
 dialog { background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 24px; width: min(560px, 92vw); }
