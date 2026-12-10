@@ -3,6 +3,10 @@ import { hasUnsavedBrandChanges, initBrandEditor, reloadBrand } from "./brand-ed
 import { modelContext, registerAdminTools, unregisterAll } from "./webmcp.js";
 import { epsPreview } from "./eps-preview.js";
 import { pdfThumb } from "./pdf-thumb.js";
+import { loadTags, tagPicker } from "./tag-picker.js";
+
+let defaultTags = null; // tag picker for the whole batch
+let editTags = null; // tag picker in the edit dialog
 
 const PARALLEL_PARTS = 4; // chunks in flight per file
 const PART_RETRIES = 4;
@@ -79,7 +83,7 @@ function addFiles(list) {
       file,
       title: titleFromName(file.name),
       category: $("#default-category").value,
-      tags: $("#default-tags").value,
+      tags: defaultTags?.value ?? [],
       description: "",
       status: "queued",
       progress: 0,
@@ -113,6 +117,7 @@ function renderItem(item) {
   const ext = item.file.name.split(".").pop().toLowerCase();
   const previewSrc = item.thumbUrl || null;
   el.className = `qitem ${item.status === "done" ? "done" : ""} ${item.status === "error" ? "error" : ""}`;
+  item.picker?.destroy();
   el.innerHTML = `
     ${
       previewSrc
@@ -126,7 +131,7 @@ function renderItem(item) {
           <option value="">Auto-detect</option>
           ${meta.categories.map((c) => `<option value="${c.id}" ${c.id === item.category ? "selected" : ""}>${esc(c.label)}</option>`).join("")}
         </select>
-        <input class="input" aria-label="Tags" placeholder="tags, comma, separated" data-f="tags" value="${esc(item.tags)}" ${editable ? "" : "disabled"}>
+        <div class="q-tags" aria-label="Tags"></div>
       </div>
       <div class="status">
         <span>${esc(item.file.name)} · ${fmtBytes(item.file.size)}${item.dims?.width ? ` · ${item.dims.width}×${item.dims.height}` : ""}</span>
@@ -143,6 +148,7 @@ function renderItem(item) {
           : `<button class="btn small danger" data-remove="${item.id}">Remove</button>`
       }
     </div>`;
+  item.picker = tagPicker(el.querySelector(".q-tags"), { token, value: item.tags, disabled: !editable, placeholder: "Tags…", onChange: (t) => (item.tags = t) });
 }
 
 function statusText(i) {
@@ -180,7 +186,7 @@ $("#queue").addEventListener("click", async (e) => {
     const idx = queue.findIndex((i) => i.id === b.dataset.remove);
     if (idx > -1) {
       if (queue[idx].thumbUrl) URL.revokeObjectURL(queue[idx].thumbUrl);
-      queue.splice(idx, 1);
+      (queue[idx].picker?.destroy(), queue.splice(idx, 1));
     }
     renderQueue();
   }
@@ -191,7 +197,7 @@ $("#queue").addEventListener("click", async (e) => {
 });
 
 $("#clear-done").addEventListener("click", () => {
-  for (let i = queue.length - 1; i >= 0; i--) if (["done", "cancelled"].includes(queue[i].status)) queue.splice(i, 1);
+  for (let i = queue.length - 1; i >= 0; i--) if (["done", "cancelled"].includes(queue[i].status)) (queue[i].picker?.destroy(), queue.splice(i, 1));
   renderQueue();
 });
 
@@ -561,7 +567,7 @@ function openEdit(a) {
   editing = a;
   $("#e-title").value = a.title;
   $("#e-category").innerHTML = meta.categories.map((c) => `<option value="${c.id}" ${c.id === a.category ? "selected" : ""}>${esc(c.label)}</option>`).join("");
-  $("#e-tags").value = a.tags.join(", ");
+  editTags.value = a.tags;
   $("#e-mode").value = a.colorMode ?? "";
   $("#e-preview").hidden = !["eps", "epsf", ...PDF_LIKE].includes(a.extension);
   $("#e-make-preview").textContent = `Make preview from the ${a.extension.toUpperCase()}`;
@@ -603,13 +609,14 @@ $("#edit-dialog").addEventListener("close", async () => {
       body: {
         title: $("#e-title").value,
         category: $("#e-category").value,
-        tags: $("#e-tags").value,
+        tags: editTags.value,
         description: $("#e-desc").value,
         ...($("#e-mode").value !== (editing.colorMode ?? "") ? { colorMode: $("#e-mode").value } : {}),
       },
     });
     toast("Saved");
     loadManage();
+    loadTags(token, { force: true }).catch(() => {}); // refresh the "used by" counts
   } catch (err) {
     toast(err.message);
   }
@@ -626,6 +633,9 @@ async function boot() {
   $("#max-size").textContent = fmtBytes(meta.maxUploadBytes);
   $("#default-category").innerHTML += meta.categories.map((c) => `<option value="${c.id}">${esc(c.label)}</option>`).join("");
   loadManage();
+  loadTags(token).catch(() => {});
+  defaultTags = tagPicker($("#default-tags"), { token, placeholder: "e.g. launch-2027, primary" });
+  editTags = tagPicker($("#e-tags"), { token, showAll: true });
   initBrandEditor(token).catch((e) => toast(`Brand settings failed to load: ${e.message}`));
   setupWebMcp();
   // Opened from an asset's "Edit details" button on the library page (read before showTab tidies the URL).

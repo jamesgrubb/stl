@@ -385,3 +385,37 @@ body.has-admin-bar main { padding-bottom: 88px; }
 .palette-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .palette-actions label.btn { cursor: pointer; }
 .palette-actions .hint { flex-basis: 100%; }
+
+/* ---------- Tag picker ---------- */
+.tag-picker { position: relative; display: grid; gap: 10px; }
+.tp-box {
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 40px; padding: 5px 8px;
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-sm); cursor: text;
+}
+.tp-box:focus-within { border-color: var(--brand-primary); }
+.tp-box.disabled { opacity: .6; cursor: default; }
+.tp-input { flex: 1; min-width: 90px; border: 0; background: none; color: var(--text); font: inherit; font-size: 14px; padding: 4px 2px; outline: none; }
+.tp-chip {
+  display: inline-flex; align-items: center; gap: 2px; padding: 2px 4px 2px 9px; border-radius: 999px;
+  background: color-mix(in srgb, var(--brand-primary) 18%, var(--surface-3)); font-size: 12px; color: var(--text);
+}
+.tp-chip button { border: 0; background: none; color: var(--text-muted); cursor: pointer; font-size: 15px; line-height: 1; padding: 0 4px; border-radius: 50%; }
+.tp-chip button:hover { color: var(--text); background: var(--surface-2); }
+.tp-suggest {
+  position: absolute; z-index: 5; top: 44px; left: 0; right: 0; margin: 0; padding: 4px; list-style: none;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm); box-shadow: 0 10px 30px rgb(0 0 0 / .35);
+  max-height: 260px; overflow: auto;
+}
+.tp-suggest li { padding: 7px 10px; border-radius: 4px; cursor: pointer; font-size: 14px; display: flex; justify-content: space-between; gap: 12px; }
+.tp-suggest li small { color: var(--text-faint); }
+.tp-suggest li[aria-selected="true"], .tp-suggest li:hover { background: var(--surface-3); }
+.tp-suggest li.new { color: var(--brand-primary); }
+.tp-all { display: grid; gap: 6px; }
+.tp-all-label { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--text-faint); font-weight: 600; }
+.tp-all-list { display: flex; flex-wrap: wrap; gap: 6px; max-height: 150px; overflow: auto; }
+.tp-saved { display: inline-flex; align-items: center; }
+.tp-saved .tag small { color: inherit; opacity: .7; margin-left: 3px; font: 600 10px/1 var(--font-mono); font-variant-numeric: tabular-nums; }
+.tp-del { border: 0; background: none; color: var(--text-faint); cursor: pointer; font-size: 13px; padding: 0 4px; opacity: 0; }
+.tp-saved:hover .tp-del, .tp-del:focus-visible { opacity: 1; }
+.tp-del:hover { color: var(--danger); }
+.qitem .tp-box { min-height: 38px; }

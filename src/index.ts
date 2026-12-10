@@ -331,6 +331,40 @@ admin.patch("/assets/:id", async (c) => {
   return c.json(present((await getAsset(c.env, row.id))!));
 });
 
+/* ------------------------------------------------------------------ */
+/* Admin: tag list                                                     */
+/* ------------------------------------------------------------------ */
+
+// All saved tags with how many assets use each (unused ones included), most used first.
+admin.get("/tags", async (c) => {
+  const { results } = await c.env.DB.prepare(
+    `SELECT t.tag, COUNT(a.id) AS n FROM tags t
+       LEFT JOIN asset_tags at ON at.tag = t.tag
+       LEFT JOIN assets a ON a.id = at.asset_id AND a.status = 'ready'
+     GROUP BY t.tag ORDER BY n DESC, t.tag`
+  ).all<{ tag: string; n: number }>();
+  return c.json({ tags: results });
+});
+
+// Save new tags to the list without putting them on an asset.
+admin.post("/tags", async (c) => {
+  const body = await c.req.json<{ tags?: string[] | string }>().catch(() => ({}) as { tags?: string[] | string });
+  const tags = normaliseTags(body.tags);
+  if (!tags.length) return c.json({ error: "tags is required" }, 400);
+  await c.env.DB.batch(tags.map((t) => c.env.DB.prepare(`INSERT OR IGNORE INTO tags (tag) VALUES (?)`).bind(t)));
+  return c.json({ saved: tags });
+});
+
+// Delete a tag from the list and from every asset that has it.
+admin.delete("/tags/:tag", async (c) => {
+  const tag = decodeURIComponent(c.req.param("tag")).toLowerCase();
+  const res = await c.env.DB.batch([
+    c.env.DB.prepare(`DELETE FROM asset_tags WHERE tag=?`).bind(tag),
+    c.env.DB.prepare(`DELETE FROM tags WHERE tag=?`).bind(tag),
+  ]);
+  return c.json({ deleted: tag, removedFromAssets: res[0].meta.changes ?? 0 });
+});
+
 admin.delete("/assets/:id", async (c) => {
   const row = await getAsset(c.env, c.req.param("id"));
   if (!row) return c.json({ error: "Not found" }, 404);
@@ -523,7 +557,10 @@ function normaliseTags(tags: string[] | string | undefined): string[] {
 }
 
 function tagInserts(db: D1Database, id: string, tags: string[]) {
-  return tags.map((t) => db.prepare(`INSERT OR IGNORE INTO asset_tags (asset_id, tag) VALUES (?, ?)`).bind(id, t));
+  return tags.flatMap((t) => [
+    db.prepare(`INSERT OR IGNORE INTO tags (tag) VALUES (?)`).bind(t),
+    db.prepare(`INSERT OR IGNORE INTO asset_tags (asset_id, tag) VALUES (?, ?)`).bind(id, t),
+  ]);
 }
 
 function guessCategory(mime: string, fileName: string): string {

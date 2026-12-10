@@ -78,6 +78,9 @@ npm run dev                      # http://localhost:8787 (local D1 + R2, no Clou
 | `PUT /api/admin/assets/:id/thumbnail` | admin | Set preview image |
 | `PATCH /api/admin/assets/:id` | admin | Edit title, description, category, tags, `colorMode` (`"auto"` re-detects) |
 | `DELETE /api/admin/assets/:id` | admin | Delete file and record |
+| `GET /api/admin/tags` | admin | Every saved tag with how many assets use it (unused ones included) |
+| `POST /api/admin/tags` | admin | Save tags to the list (`{tags:[...]}`) without putting them on an asset |
+| `DELETE /api/admin/tags/:tag` | admin | Delete a tag from the list and from every asset |
 
 Uploaded files are served with `X-Content-Type-Options: nosniff` and a sandboxing CSP, so an SVG containing script can't run on the library's origin.
 
@@ -108,6 +111,17 @@ Browsers can't draw PostScript, so EPS thumbnails come from the preview picture 
 
 An EPS saved with *Preview: None* shows a file icon, and the upload queue says how to fix it. For EPS files already
 in the library, *Edit → Make preview from the EPS* builds the thumbnail, reading only the bytes it needs.
+
+## Tags
+
+Tags are kept in their own list (`tags` table, migration 0004), so a tag you type is saved straight away and can be
+reused later even when no asset uses it. In the edit dialog, the batch tags field and each file in the upload queue:
+- type a tag and press Enter, Tab or comma (suggestions from the saved list appear as you type);
+- Backspace removes the last tag;
+- in the edit dialog, *Saved tags* lists every tag with its use count. Click one to add or remove it; the × that appears
+  on hover deletes the tag everywhere, after asking.
+
+Tags are lower case with spaces turned into hyphens (`Launch 2027` → `launch-2027`).
 
 ## AI and PDF thumbnails
 
