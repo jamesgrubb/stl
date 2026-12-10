@@ -72,6 +72,11 @@ export function tagPicker(root, { token, value = [], showAll = false, disabled =
     set([...tags, ...fresh]);
   };
   const remove = (t) => set(tags.filter((x) => x !== t));
+  const commit = () => {
+    if (!input.value.trim()) return;
+    add(input.value);
+    input.value = "";
+  };
 
   function matches() {
     const q = normTag(input.value);
@@ -131,8 +136,8 @@ export function tagPicker(root, { token, value = [], showAll = false, disabled =
       active = (active - 1 + opts.length) % opts.length;
       renderSuggest();
     } else if (e.key === "Enter" || (e.key === "Tab" && input.value.trim())) {
+      e.preventDefault(); // Enter in the tag box never submits (or cancels) the surrounding form
       if (!input.value.trim()) return;
-      e.preventDefault();
       add(!suggest.hidden && opts[active] ? opts[active].dataset.tag : input.value);
       input.value = "";
       active = -1;
@@ -146,13 +151,12 @@ export function tagPicker(root, { token, value = [], showAll = false, disabled =
     }
   });
   input.addEventListener("focus", renderSuggest);
-  input.addEventListener("blur", () => setTimeout(() => {
-    if (input.value.trim()) {
-      add(input.value);
-      input.value = "";
-    }
+  // Leaving the box (e.g. clicking Save) keeps what was typed. Runs at once, before the click that caused it.
+  // Clicking a suggestion doesn't blur: its mousedown is cancelled below.
+  input.addEventListener("blur", () => {
+    commit();
     suggest.hidden = true;
-  }, 150));
+  });
   root.querySelector(".tp-box").addEventListener("click", (e) => e.target === e.currentTarget && input.focus());
 
   root.addEventListener("mousedown", (e) => e.target.closest(".tp-suggest li") && e.preventDefault()); // keep focus
@@ -186,7 +190,9 @@ export function tagPicker(root, { token, value = [], showAll = false, disabled =
   if (!library) loadTags(token).catch(() => {});
 
   return {
+    /** The tags, including anything typed but not yet turned into a chip. */
     get value() {
+      commit();
       return [...tags];
     },
     set value(list) {
