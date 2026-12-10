@@ -2,6 +2,7 @@
 // every saved tag as a chip to click. Tags typed here are saved to the library's tag list straight away.
 
 import { api, esc, toast } from "./common.js";
+import { loadSpell, misspelt, correctTag, nearTags } from "./tag-spell.js";
 
 let library = null; // [{ tag, n }] shared by every picker on the page
 let loading = null;
@@ -34,6 +35,12 @@ export function loadTags(token, { force = false } = {}) {
   return loading;
 }
 
+// Closes the class attribute: adds a warning style and tooltip when a tag has a word the dictionary doesn't know.
+function warnAttr(tag) {
+  const bad = misspelt(tag);
+  return bad.length ? ` warn" title="Check the spelling: ${esc(bad.join(", "))}"` : `"`;
+}
+
 async function rememberTags(token, tags) {
   const fresh = tags.filter((t) => !library?.some((x) => x.tag === t));
   if (!fresh.length) return;
@@ -59,7 +66,7 @@ export function tagPicker(root, { token, value = [], showAll = false, disabled =
   root.innerHTML = `
     <div class="tp-box${disabled ? " disabled" : ""}">
       <span class="tp-chips"></span>
-      <input class="tp-input" type="text" placeholder="${esc(placeholder)}" autocomplete="off" spellcheck="false"
+      <input class="tp-input" type="text" placeholder="${esc(placeholder)}" autocomplete="off" spellcheck="true" lang="en-GB"
         role="combobox" aria-expanded="false" aria-controls="${id}-list" aria-label="Add a tag" ${disabled ? "disabled" : ""}>
     </div>
     <ul class="tp-suggest" id="${id}-list" role="listbox" hidden></ul>
@@ -97,11 +104,25 @@ export function tagPicker(root, { token, value = [], showAll = false, disabled =
   function renderSuggest() {
     const list = matches();
     const q = normTag(input.value);
-    const exact = list.some((x) => x.tag === q) || tags.includes(q);
-    const items = [...list.map((x) => ({ tag: x.tag, label: `${esc(x.tag)} <small>${x.n}</small>` })), ...(q && !exact ? [{ tag: q, label: `Add “${esc(q)}”`, isNew: true }] : [])];
+    const exact = list.some((x) => x.tag === q) || tags.includes(q) || library?.some((x) => x.tag === q);
+    const items = list.map((x) => ({ tag: x.tag, label: `${esc(x.tag)} <small>${x.n}</small>` }));
+    if (q && !exact) {
+      // Saved tags that look like what was meant, then the dictionary's correction, then the text as typed.
+      const shown = new Set([...items.map((x) => x.tag), ...tags]);
+      const near = nearTags(q, (library ?? []).map((x) => x.tag)).filter((t) => !shown.has(t));
+      near.forEach((t) => (shown.add(t), items.push({ tag: t, label: `Did you mean <b>#${esc(t)}</b>?`, cls: "near" })));
+      const fix = correctTag(q);
+      if (fix && !shown.has(fix)) items.push({ tag: fix, label: `Add “${esc(fix)}” <small>spelling</small>`, cls: "new fix" });
+      const bad = misspelt(q);
+      items.push({
+        tag: q,
+        label: `Add “${esc(q)}”${bad.length ? ` <small>not in dictionary: ${bad.map(esc).join(", ")}</small>` : ""}`,
+        cls: bad.length ? "new warn" : "new",
+      });
+    }
     active = Math.min(active, items.length - 1);
     suggest.innerHTML = items
-      .map((x, i) => `<li role="option" data-tag="${esc(x.tag)}" aria-selected="${i === active}" class="${x.isNew ? "new" : ""}">${x.label}</li>`)
+      .map((x, i) => `<li role="option" data-tag="${esc(x.tag)}" aria-selected="${i === active}" class="${x.cls ?? ""}">${x.label}</li>`)
       .join("");
     suggest.hidden = items.length === 0 || document.activeElement !== input;
     input.setAttribute("aria-expanded", String(!suggest.hidden));
@@ -109,14 +130,14 @@ export function tagPicker(root, { token, value = [], showAll = false, disabled =
 
   function render() {
     root.querySelector(".tp-chips").innerHTML = tags
-      .map((t) => `<span class="tp-chip">#${esc(t)}${disabled ? "" : `<button type="button" data-remove="${esc(t)}" aria-label="Remove tag ${esc(t)}">×</button>`}</span>`)
+      .map((t) => `<span class="tp-chip${warnAttr(t)}>#${esc(t)}${disabled ? "" : `<button type="button" data-remove="${esc(t)}" aria-label="Remove tag ${esc(t)}">×</button>`}</span>`)
       .join("");
     const all = root.querySelector(".tp-all-list");
     if (all) {
       all.innerHTML = library?.length
         ? library
             .map(
-              (x) => `<span class="tp-saved" aria-pressed="${tags.includes(x.tag)}"><button type="button" class="tag" data-toggle="${esc(x.tag)}" aria-pressed="${tags.includes(x.tag)}" ${disabled ? "disabled" : ""}>#${esc(x.tag)} <small>${x.n}</small></button><button type="button" class="tp-del" data-delete="${esc(x.tag)}" title="Delete this tag everywhere" aria-label="Delete tag ${esc(x.tag)} everywhere">×</button></span>`
+              (x) => `<span class="tp-saved${warnAttr(x.tag)} aria-pressed="${tags.includes(x.tag)}"><button type="button" class="tag" data-toggle="${esc(x.tag)}" aria-pressed="${tags.includes(x.tag)}" ${disabled ? "disabled" : ""}>#${esc(x.tag)} <small>${x.n}</small></button><button type="button" class="tp-del" data-delete="${esc(x.tag)}" title="Delete this tag everywhere" aria-label="Delete tag ${esc(x.tag)} everywhere">×</button></span>`
             )
             .join("")
         : `<small class="hint">${library ? "No tags yet. Type one above." : "Loading…"}</small>`;
@@ -195,6 +216,7 @@ export function tagPicker(root, { token, value = [], showAll = false, disabled =
   listeners.add(render);
   render();
   if (!library) loadTags(token).catch(() => {});
+  loadSpell().then((ok) => ok && render());
 
   return {
     /** The tags, including anything typed but not yet turned into a chip. */

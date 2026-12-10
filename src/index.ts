@@ -67,9 +67,10 @@ app.get("/api/assets", async (c) => {
   if (category) (where.push("a.category = ?"), params.push(category));
   if (mode) (where.push("a.color_mode = ?"), params.push(mode.toLowerCase()));
   if (format) (where.push("a.ext = ?"), params.push(format.toLowerCase().replace(/^\./, "")));
-  if (tag) {
+  // tag=a,b stacks: an asset must carry every tag listed.
+  for (const t of new Set((tag ?? "").toLowerCase().split(",").map((x) => x.trim()).filter(Boolean))) {
     where.push("EXISTS (SELECT 1 FROM asset_tags t WHERE t.asset_id = a.id AND t.tag = ?)");
-    params.push(tag.toLowerCase());
+    params.push(t);
   }
   if (q) {
     const like = `%${q.replace(/[\\%_]/g, (m) => "\\" + m)}%`;

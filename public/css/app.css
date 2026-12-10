@@ -410,6 +410,12 @@ body.has-admin-bar main { padding-bottom: 88px; }
 .tp-suggest li small { color: var(--text-faint); }
 .tp-suggest li[aria-selected="true"], .tp-suggest li:hover { background: var(--surface-3); }
 .tp-suggest li.new { color: var(--brand-primary); }
+.tp-suggest li.fix { font-weight: 600; }
+.tp-suggest li.near b { color: var(--brand-primary); }
+.tp-suggest li.warn { color: var(--text-muted); }
+.tp-suggest li.warn small { color: #e0a24a; }
+/* A tag with a word the dictionary doesn't know: dotted underline, like a spell checker. */
+.tp-chip.warn, .tp-saved.warn .tag { text-decoration: underline wavy #e0a24a; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .tp-all { display: grid; gap: 6px; }
 .tp-all-label { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--text-faint); font-weight: 600; }
 .tp-all-list { display: flex; flex-wrap: wrap; gap: 6px; max-height: 150px; overflow: auto; }
@@ -441,3 +447,4 @@ body.has-admin-bar main { padding-bottom: 88px; }
 .active-filters .link-small { border: 0; background: none; cursor: pointer; }
 .empty-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 16px; }
 .toolbar:has(.active-filters:not(:empty)) .result-count { margin-right: 0; }
+.tags-hint { margin: 8px 0 0; }

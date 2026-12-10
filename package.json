@@ -10,13 +10,16 @@
     "db:migrate:local": "wrangler d1 migrations apply stl-brand-library --local",
     "db:migrate:remote": "wrangler d1 migrations apply stl-brand-library --remote",
     "typecheck": "tsc --noEmit",
-    "vendor:pdfjs": "cp node_modules/pdfjs-dist/build/pdf.min.mjs node_modules/pdfjs-dist/build/pdf.worker.min.mjs public/vendor/pdfjs/ && cp node_modules/pdfjs-dist/LICENSE public/vendor/pdfjs/LICENSE.txt"
+    "vendor:pdfjs": "cp node_modules/pdfjs-dist/build/pdf.min.mjs node_modules/pdfjs-dist/build/pdf.worker.min.mjs public/vendor/pdfjs/ && cp node_modules/pdfjs-dist/LICENSE public/vendor/pdfjs/LICENSE.txt",
+    "vendor:spell": "mkdir -p public/vendor/spell && esbuild node_modules/nspell/lib/index.js --bundle --format=esm --minify --platform=browser --outfile=public/vendor/spell/nspell.mjs && cp node_modules/dictionary-en-gb/index.aff public/vendor/spell/en-gb.aff && cp node_modules/dictionary-en-gb/index.dic public/vendor/spell/en-gb.dic"
   },
   "dependencies": {
     "hono": "^4.13.23"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261203.1",
+    "dictionary-en-gb": "^3.0.0",
+    "nspell": "^2.1.5",
     "pdfjs-dist": "^6.5.438",
     "typescript": "^5.9.0",
     "wrangler": "^4.171.0"

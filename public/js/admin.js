@@ -513,16 +513,16 @@ let manageAssets = [];
 let manageTimer;
 
 /* Tag filter for the manage list */
-let manageTag = "";
+let manageTags = []; // stacked: an asset must have every one
 function renderManageTags() {
-  const used = savedTags().filter((t) => t.n > 0 || t.tag === manageTag);
+  const used = savedTags().filter((t) => t.n > 0 || manageTags.includes(t.tag));
   $("#manage-tags").hidden = used.length === 0;
   $("#manage-tags").innerHTML =
     `<span class="tp-all-label">Filter by tag</span>` +
-    [`<button type="button" class="tag" data-mtag="" aria-pressed="${!manageTag}">All</button>`, ...used.map((t) => `<button type="button" class="tag" data-mtag="${esc(t.tag)}" aria-pressed="${t.tag === manageTag}">#${esc(t.tag)} <small>${t.n}</small></button>`)].join("");
+    [`<button type="button" class="tag" data-mtag="" aria-pressed="${!manageTags.length}">All</button>`, ...used.map((t) => `<button type="button" class="tag" data-mtag="${esc(t.tag)}" aria-pressed="${manageTags.includes(t.tag)}">#${esc(t.tag)} <small>${t.n}</small></button>`)].join("");
 }
 function setManageTag(tag) {
-  manageTag = manageTag === tag ? "" : tag;
+  manageTags = !tag ? [] : manageTags.includes(tag) ? manageTags.filter((t) => t !== tag) : [...manageTags, tag];
   renderManageTags();
   loadManage();
 }
@@ -537,7 +537,7 @@ async function loadManage({ append = false } = {}) {
   const q = $("#manage-q").value.trim();
   const p = new URLSearchParams({ page: managePage, limit: 50, sort: "newest" });
   if (q) p.set("q", q);
-  if (manageTag) p.set("tag", manageTag);
+  if (manageTags.length) p.set("tag", manageTags.join(","));
   const data = await api(`/api/assets?${p}`);
   manageAssets = append ? [...manageAssets, ...data.assets] : data.assets;
   $("#manage").innerHTML = manageAssets.length
@@ -545,7 +545,7 @@ async function loadManage({ append = false } = {}) {
         .map(
           (a) => `<tr>
         <td><div class="thumb">${previewHtml(a, { bg: "checker" })}</div></td>
-        <td><a href="/?asset=${a.id}">${esc(a.title)}</a><br><span class="row-tags">${a.tags.map((t) => `<button type="button" class="row-tag" data-mtag="${esc(t)}" aria-pressed="${t === manageTag}" title="Show only #${esc(t)}">#${esc(t)}</button>`).join("")}</span></td>
+        <td><a href="/?asset=${a.id}">${esc(a.title)}</a><br><span class="row-tags">${a.tags.map((t) => `<button type="button" class="row-tag" data-mtag="${esc(t)}" aria-pressed="${manageTags.includes(t)}" title="${manageTags.includes(t) ? `Stop filtering by #${esc(t)}` : `Filter by #${esc(t)} too`}">#${esc(t)}</button>`).join("")}</span></td>
         <td>${esc(meta.categories.find((c) => c.id === a.category)?.label ?? a.category)}</td>
         <td><span class="badge">${esc(a.extension || a.kind)}</span>${a.colorMode ? ` <span class="badge mode-${esc(a.colorMode)}">${esc(a.colorMode === "mixed" ? "RGB+CMYK" : a.colorMode === "gray" ? "Grey" : a.colorMode)}</span>` : ""}</td>
         <td class="num">${fmtBytes(a.sizeBytes)}</td>

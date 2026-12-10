@@ -67,7 +67,7 @@ npm run dev                      # http://localhost:8787 (local D1 + R2, no Clou
 | Method & path | Auth | Purpose |
 | --- | --- | --- |
 | `GET /api/meta` | – | Categories, file kinds, formats, colour modes, tags, totals |
-| `GET /api/assets?q=&category=&kind=&format=png&mode=rgb\|cmyk\|gray\|mixed&tag=&sort=newest\|oldest\|name\|size&page=&limit=` | – | Search & list |
+| `GET /api/assets?q=&category=&kind=&format=png&mode=rgb\|cmyk\|gray\|mixed&tag=a,b&sort=newest\|oldest\|name\|size&page=&limit=` | – | Search & list |
 | `GET /api/assets/:id` | – | One asset |
 | `GET /files/:id/:name` (`?download` for attachment) | – | Original file, Range supported |
 | `GET /files/:id/thumb` | – | Preview image |
@@ -120,6 +120,19 @@ reused later even when no asset uses it. In the edit dialog, the batch tags fiel
 - Backspace removes the last tag;
 - in the edit dialog, *Saved tags* lists every tag with its use count. Click one to add or remove it; the × that appears
   on hover deletes the tag everywhere, after asking.
+
+Spelling is checked as you type, with a British English dictionary ([nspell](https://github.com/wooorm/nspell) and
+[dictionary-en-gb](https://github.com/wooorm/dictionaries), MIT and BSD-style licences in that folder, copied into `public/vendor/spell/`
+by `npm run vendor:spell` and loaded only on the admin page):
+- if a saved tag looks like what you meant, *Did you mean #on-light?* comes first, so Enter picks it;
+- otherwise a misspelt word gets a corrected suggestion (*Add “colour”*), also picked by Enter. Use ↓ to choose
+  *Add as typed* instead;
+- tags with an unknown word get a wavy underline, in the chips and in *Saved tags*, so old typos stand out.
+Words with digits (`stl-2027`), words of two letters or fewer, and file/brand terms (`cmyk`, `eps`, `pms`, `linkedin`…)
+are never flagged. To accept another word, add it to the `DOMAIN` list in `public/js/tag-spell.js`.
+
+Tag filters stack: click several tags in the library (or in *Manage assets*) and only assets with all of them show.
+Each tag gets its own chip above the results; its × removes just that tag.
 
 Tags are lower case with spaces turned into hyphens (`Launch 2027` → `launch-2027`).
 

@@ -60,7 +60,7 @@ function renderFilters() {
 
   $("#tags-group").hidden = meta.tags.length === 0;
   $("#tags").innerHTML = meta.tags
-    .map((t) => `<button class="tag" data-tag="${esc(t.tag)}" aria-pressed="${state.tag === t.tag}">#${esc(t.tag)}</button>`)
+    .map((t) => `<button class="tag" data-tag="${esc(t.tag)}" aria-pressed="${tagList().includes(t.tag)}">#${esc(t.tag)}</button>`)
     .join("");
 
   $("#stats").textContent = meta.totals.n ? `${meta.totals.n} assets · ${fmtBytes(meta.totals.bytes)}` : "";
@@ -88,10 +88,13 @@ async function load({ append = false } = {}) {
 
 /* ---------- Active filters ---------- */
 const FILTER_KEYS = ["q", "category", "kind", "format", "mode", "tag"];
-const activeFilters = () => FILTER_KEYS.filter((k) => state[k]);
+// Tags stack (state.tag is "a,b"), so each one is a filter of its own: "tag:a", "tag:b".
+const tagList = () => state.tag.split(",").filter(Boolean);
+const activeFilters = () => FILTER_KEYS.flatMap((k) => (k === "tag" ? tagList().map((t) => `tag:${t}`) : state[k] ? [k] : []));
+const valueOf = (k) => (k.startsWith("tag:") ? k.slice(4) : state[k]);
 
 function filterLabel(k) {
-  const v = state[k];
+  const v = valueOf(k);
   if (k === "q") return `“${v}”`;
   if (k === "category") return meta?.categories.find((c) => c.id === v)?.label ?? v;
   if (k === "kind") return KIND_LABELS[v] ?? v;
@@ -114,7 +117,10 @@ async function suggestWiderSearch(seq) {
   const counts = await Promise.all(
     keys.map(async (drop) => {
       const p = new URLSearchParams({ limit: "1" });
-      for (const k of keys) if (k !== drop) p.set(k, state[k]);
+      const rest = keys.filter((k) => k !== drop);
+      for (const k of rest) if (!k.startsWith("tag:")) p.set(k, state[k]);
+      const tags = rest.filter((k) => k.startsWith("tag:")).map(valueOf);
+      if (tags.length) p.set("tag", tags.join(","));
       try {
         return [drop, (await api(`/api/assets?${p}`)).total];
       } catch {
@@ -135,7 +141,10 @@ async function suggestWiderSearch(seq) {
 }
 
 function clearFilters(keys) {
-  for (const k of keys) state[k] = "";
+  for (const k of keys) {
+    if (k.startsWith("tag:")) state.tag = tagList().filter((t) => t !== k.slice(4)).join(",");
+    else state[k] = "";
+  }
   if (keys.includes("q")) $("#q").value = "";
   state.page = 1;
   writeUrl(true);
@@ -291,7 +300,11 @@ function showView() {
 
 /* ---------- Events ---------- */
 function setFilter(key, value) {
-  state[key] = state[key] === value && key === "tag" ? "" : value;
+  if (key === "tag") {
+    // Clicking a tag adds it to the stack; clicking it again takes it off.
+    const list = tagList();
+    state.tag = (list.includes(value) ? list.filter((t) => t !== value) : [...list, value]).join(",");
+  } else state[key] = value;
   state.page = 1;
   writeUrl(true);
   renderFilters();
@@ -318,6 +331,7 @@ document.addEventListener("click", (e) => {
     closeAsset({ push: false });
     state.q = ""; // a tag from an asset shows everything with that tag, not just the current search
     $("#q").value = "";
+    state.tag = ""; // …and starts a fresh tag stack with it
     return setFilter("tag", t.dataset.tagLink);
   }
   if (t.classList.contains("card")) return openAsset(t.dataset.id);
