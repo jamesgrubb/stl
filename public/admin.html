@@ -175,6 +175,13 @@
         </select>
       </div>
       <div class="field"><label for="e-desc">Description / usage notes</label><textarea class="input" id="e-desc"></textarea></div>
+      <div class="field" id="e-preview" hidden>
+        <label>Thumbnail</label>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+          <button type="button" class="btn small" id="e-make-preview">Make preview from the EPS</button>
+          <small class="hint" id="e-preview-note"></small>
+        </div>
+      </div>
       <div class="row">
         <button class="btn" value="cancel" formnovalidate>Cancel</button>
         <button class="btn primary" value="save">Save</button>

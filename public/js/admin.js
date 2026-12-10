@@ -1,6 +1,7 @@
 import { $, api, clearAdminToken, esc, fmtBytes, fmtDate, getAdminToken, MODE_LABELS, previewHtml, setAdminToken, toast } from "./common.js";
 import { hasUnsavedBrandChanges, initBrandEditor, reloadBrand } from "./brand-editor.js";
 import { modelContext, registerAdminTools, unregisterAll } from "./webmcp.js";
+import { epsPreview } from "./eps-preview.js";
 
 const PARALLEL_PARTS = 4; // chunks in flight per file
 const PART_RETRIES = 4;
@@ -148,7 +149,7 @@ function statusText(i) {
   }
   if (i.status === "error") return i.error || "Failed";
   if (i.status === "cancelled") return "Cancelled";
-  return "Ready";
+  return i.note ? `Ready · ${i.note}` : "Ready";
 }
 
 function updateProgress(item) {
@@ -341,6 +342,7 @@ async function cancel(item) {
 /* ------------------------------------------------------------------ */
 
 const THUMB_MAX = 800;
+const NO_EPS_PREVIEW = "This EPS has no built-in preview, so it shows as a file icon. In Illustrator, save it again with Preview: TIFF (8-bit colour).";
 
 async function probe(item) {
   const f = item.file;
@@ -354,6 +356,10 @@ async function probe(item) {
       item.dims = { width: bmp.width, height: bmp.height };
       item.thumbBlob = await drawThumb(bmp, bmp.width, bmp.height);
       bmp.close();
+    } else if (ext === "eps" || ext === "epsf") {
+      const p = await epsPreview(async (o, l) => new Uint8Array(await f.slice(o, o + l).arrayBuffer()), f.size);
+      if (p) item.thumbBlob = await drawThumb(p.canvas, p.canvas.width, p.canvas.height);
+      else item.note = NO_EPS_PREVIEW;
     } else if (f.type.startsWith("video/")) {
       const v = await videoFrame(f);
       item.dims = { width: v.width, height: v.height, duration: v.duration };
@@ -478,9 +484,33 @@ function openEdit(a) {
   $("#e-category").innerHTML = meta.categories.map((c) => `<option value="${c.id}" ${c.id === a.category ? "selected" : ""}>${esc(c.label)}</option>`).join("");
   $("#e-tags").value = a.tags.join(", ");
   $("#e-mode").value = a.colorMode ?? "";
+  $("#e-preview").hidden = !["eps", "epsf"].includes(a.extension);
+  $("#e-preview-note").textContent = a.thumbUrl ? "Has a preview." : "No preview yet.";
   $("#e-desc").value = a.description;
   $("#edit-dialog").showModal();
 }
+
+// Build a thumbnail from the preview inside an EPS that is already uploaded (reads only the parts it needs).
+$("#e-make-preview").addEventListener("click", async () => {
+  const a = editing;
+  const note = $("#e-preview-note");
+  note.textContent = "Reading the file…";
+  try {
+    const read = async (offset, length) => {
+      const res = await fetch(a.url, { headers: { Range: `bytes=${offset}-${offset + length - 1}` } });
+      if (!res.ok) throw new Error(`Couldn't read the file (${res.status})`);
+      return new Uint8Array(await res.arrayBuffer());
+    };
+    const p = await epsPreview(read, a.sizeBytes);
+    if (!p) return (note.textContent = NO_EPS_PREVIEW);
+    const blob = await drawThumb(p.canvas, p.canvas.width, p.canvas.height);
+    await api(`/api/admin/assets/${a.id}/thumbnail`, { method: "PUT", token, body: blob, headers: { "Content-Type": blob.type } });
+    note.textContent = "Preview saved.";
+    loadManage();
+  } catch (err) {
+    note.textContent = err.message;
+  }
+});
 
 $("#edit-dialog").addEventListener("close", async () => {
   if ($("#edit-dialog").returnValue !== "save" || !editing) return;

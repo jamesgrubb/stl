@@ -98,6 +98,17 @@ Uploaded files are served with `X-Content-Type-Options: nosniff` and a sandboxin
 - To correct a colour mode, use *Edit* in Manage assets (*Detect again* re-reads the file). Assets uploaded before this
   feature are filled in by the hourly job.
 
+## EPS thumbnails
+
+Browsers can't draw PostScript, so EPS thumbnails come from the preview picture most EPS files carry
+(`public/js/eps-preview.js`, run in the browser at upload):
+- the TIFF preview Illustrator, Photoshop and InDesign add when saving with *Preview: TIFF* (any of their
+  colour, black & white, palette, CMYK or transparent options);
+- the greyscale EPSI hex preview, used by some other apps.
+
+An EPS saved with *Preview: None* shows a file icon, and the upload queue says how to fix it. For EPS files already
+in the library, *Edit → Make preview from the EPS* builds the thumbnail, reading only the bytes it needs.
+
 ## Fonts
 
 The brand typeface **Industry** (Fort Foundry) loads from the Adobe Fonts web kit `asv0kqd`
