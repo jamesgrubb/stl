@@ -2,6 +2,7 @@ import { $, api, clearAdminToken, esc, fmtBytes, fmtDate, getAdminToken, MODE_LA
 import { hasUnsavedBrandChanges, initBrandEditor, reloadBrand } from "./brand-editor.js";
 import { modelContext, registerAdminTools, unregisterAll } from "./webmcp.js";
 import { epsPreview } from "./eps-preview.js";
+import { pdfThumb } from "./pdf-thumb.js";
 
 const PARALLEL_PARTS = 4; // chunks in flight per file
 const PART_RETRIES = 4;
@@ -66,6 +67,7 @@ window.addEventListener("dragover", (e) => e.preventDefault());
 window.addEventListener("drop", (e) => e.preventDefault());
 
 function addFiles(list) {
+  const probes = [];
   for (const file of list) {
     if (file.size === 0) continue;
     if (meta && file.size > meta.maxUploadBytes) {
@@ -84,9 +86,12 @@ function addFiles(list) {
       xhrs: new Set(),
     };
     queue.push(item);
-    probe(item).then(() => renderItem(item));
+    probes.push(probe(item).then(() => renderItem(item)));
   }
   renderQueue();
+  // Files with no picture of their own (e.g. an .ai saved without PDF compatibility) borrow one from a
+  // same-named image in this batch: logo_CMYK.ai + logo_RGB.png.
+  Promise.all(probes).then(() => queue.forEach((i) => i.status === "queued" && borrowFromBatch(i)));
 }
 
 function titleFromName(n) {
@@ -290,6 +295,7 @@ async function uploadOne(item) {
 
   item.result = await api(`/api/admin/uploads/${init.id}/complete`, { method: "POST", token, body: { parts } });
 
+  if (!item.thumbBlob) await borrowFromLibrary(item);
   if (item.thumbBlob) {
     try {
       await api(`/api/admin/assets/${init.id}/thumbnail`, { method: "PUT", token, body: item.thumbBlob, headers: { "Content-Type": item.thumbBlob.type } });
@@ -342,6 +348,74 @@ async function cancel(item) {
 /* ------------------------------------------------------------------ */
 
 const THUMB_MAX = 800;
+const PDF_LIKE = ["ai", "pdf"];
+const MAX_PDF_RENDER = 300 * 1024 * 1024; // larger files get a preview later via Edit → Make preview
+const BORROWS = ["ai", "eps", "epsf", "pdf", "psd", "indd", "tif", "tiff"];
+
+/** "Logo_CMYK.ai" and "logo-rgb.png" → "logo": the name without extension, colour-mode words and separators. */
+function pairKey(name) {
+  return name
+    .toLowerCase()
+    .replace(/\.[^.]+$/, "")
+    .replace(/(^|[-_ .])(cmyk|rgb|srgb|print|screen|web|digital|hi-?res|lo-?res)(?=$|[-_ .])/g, "$1")
+    .replace(/[-_ .]+/g, " ")
+    .trim();
+}
+
+function borrowFromBatch(item) {
+  if (item.thumbBlob || !BORROWS.includes(extOf(item.file.name))) return;
+  const key = pairKey(item.file.name);
+  const twin = queue.find((o) => o !== item && o.thumbBlob && /^image\/(png|jpeg|webp|svg\+xml)$/.test(o.file.type) && pairKey(o.file.name) === key);
+  if (!twin) return;
+  item.thumbBlob = twin.thumbBlob;
+  item.thumbUrl = URL.createObjectURL(twin.thumbBlob);
+  item.note = `Preview borrowed from ${twin.file.name}.`;
+  renderItem(item);
+}
+
+/** Same idea, against images already in the library. */
+async function borrowFromLibrary(item) {
+  if (item.thumbBlob || !BORROWS.includes(extOf(item.file.name))) return;
+  const key = pairKey(item.file.name);
+  try {
+    const { assets } = await api(`/api/assets?${new URLSearchParams({ q: key.split(" ")[0], kind: "image", limit: "100" })}`);
+    const vectors = await api(`/api/assets?${new URLSearchParams({ q: key.split(" ")[0], format: "svg", limit: "50" })}`);
+    const twin = [...assets, ...vectors.assets].find((a) => pairKey(a.fileName) === key && (a.thumbUrl || /^(png|jpe?g|webp|svg)$/.test(a.extension)));
+    if (!twin) return;
+    const res = await fetch(twin.thumbUrl ?? twin.url);
+    const blob = await res.blob();
+    const bmp = await createImageBitmap(blob.type === "image/svg+xml" ? await rasterSvg(blob) : blob);
+    item.thumbBlob = await drawThumb(bmp, bmp.width, bmp.height);
+    bmp.close();
+    item.thumbUrl = URL.createObjectURL(item.thumbBlob);
+    item.note = `Preview borrowed from ${twin.fileName}.`;
+    renderItem(item);
+  } catch (e) {
+    console.info("No library twin for", item.file.name, e?.message);
+  }
+}
+
+async function rasterSvg(blob) {
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const w = img.naturalWidth || THUMB_MAX, h = img.naturalHeight || THUMB_MAX;
+    const s = THUMB_MAX / Math.max(w, h);
+    const c = Object.assign(document.createElement("canvas"), { width: Math.round(w * s), height: Math.round(h * s) });
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    return await new Promise((r) => c.toBlob(r, "image/png"));
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function extOf(name) {
+  const i = name.lastIndexOf(".");
+  return i === -1 ? "" : name.slice(i + 1).toLowerCase();
+}
+const NO_AI_PREVIEW = "Couldn't draw this file. In Illustrator, save it again with \"Create PDF Compatible File\" ticked, or upload a PNG with the same name.";
 const NO_EPS_PREVIEW = "This EPS has no built-in preview, so it shows as a file icon. In Illustrator, save it again with Preview: TIFF (8-bit colour).";
 
 async function probe(item) {
@@ -360,6 +434,11 @@ async function probe(item) {
       const p = await epsPreview(async (o, l) => new Uint8Array(await f.slice(o, o + l).arrayBuffer()), f.size);
       if (p) item.thumbBlob = await drawThumb(p.canvas, p.canvas.width, p.canvas.height);
       else item.note = NO_EPS_PREVIEW;
+    } else if (PDF_LIKE.includes(ext)) {
+      const p = f.size <= MAX_PDF_RENDER ? await pdfThumb({ data: new Uint8Array(await f.arrayBuffer()) }) : null;
+      if (p) item.thumbBlob = await drawThumb(p.canvas, p.canvas.width, p.canvas.height);
+      if (p?.source === "xmp") item.note = "Preview from the file's small built-in thumbnail.";
+      if (!p && ext === "ai") item.note = NO_AI_PREVIEW;
     } else if (f.type.startsWith("video/")) {
       const v = await videoFrame(f);
       item.dims = { width: v.width, height: v.height, duration: v.duration };
@@ -484,7 +563,8 @@ function openEdit(a) {
   $("#e-category").innerHTML = meta.categories.map((c) => `<option value="${c.id}" ${c.id === a.category ? "selected" : ""}>${esc(c.label)}</option>`).join("");
   $("#e-tags").value = a.tags.join(", ");
   $("#e-mode").value = a.colorMode ?? "";
-  $("#e-preview").hidden = !["eps", "epsf"].includes(a.extension);
+  $("#e-preview").hidden = !["eps", "epsf", ...PDF_LIKE].includes(a.extension);
+  $("#e-make-preview").textContent = `Make preview from the ${a.extension.toUpperCase()}`;
   $("#e-preview-note").textContent = a.thumbUrl ? "Has a preview." : "No preview yet.";
   $("#e-desc").value = a.description;
   $("#edit-dialog").showModal();
@@ -501,8 +581,10 @@ $("#e-make-preview").addEventListener("click", async () => {
       if (!res.ok) throw new Error(`Couldn't read the file (${res.status})`);
       return new Uint8Array(await res.arrayBuffer());
     };
-    const p = await epsPreview(read, a.sizeBytes);
-    if (!p) return (note.textContent = NO_EPS_PREVIEW);
+    const p = PDF_LIKE.includes(a.extension)
+      ? await pdfThumb({ url: new URL(a.url, location.origin).href }, { xmpBytes: await read(0, Math.min(a.sizeBytes, 4 * 1024 * 1024)) })
+      : await epsPreview(read, a.sizeBytes);
+    if (!p) return (note.textContent = PDF_LIKE.includes(a.extension) ? NO_AI_PREVIEW : NO_EPS_PREVIEW);
     const blob = await drawThumb(p.canvas, p.canvas.width, p.canvas.height);
     await api(`/api/admin/assets/${a.id}/thumbnail`, { method: "PUT", token, body: blob, headers: { "Content-Type": blob.type } });
     note.textContent = "Preview saved.";

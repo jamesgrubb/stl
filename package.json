@@ -9,13 +9,15 @@
     "deploy": "wrangler deploy",
     "db:migrate:local": "wrangler d1 migrations apply stl-brand-library --local",
     "db:migrate:remote": "wrangler d1 migrations apply stl-brand-library --remote",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "vendor:pdfjs": "cp node_modules/pdfjs-dist/build/pdf.min.mjs node_modules/pdfjs-dist/build/pdf.worker.min.mjs public/vendor/pdfjs/ && cp node_modules/pdfjs-dist/LICENSE public/vendor/pdfjs/LICENSE.txt"
   },
   "dependencies": {
     "hono": "^4.13.23"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261203.1",
+    "pdfjs-dist": "^6.5.438",
     "typescript": "^5.9.0",
     "wrangler": "^4.171.0"
   }

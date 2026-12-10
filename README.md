@@ -109,6 +109,20 @@ Browsers can't draw PostScript, so EPS thumbnails come from the preview picture 
 An EPS saved with *Preview: None* shows a file icon, and the upload queue says how to fix it. For EPS files already
 in the library, *Edit → Make preview from the EPS* builds the thumbnail, reading only the bytes it needs.
 
+## AI and PDF thumbnails
+
+`public/js/pdf-thumb.js` draws a thumbnail in the browser at upload, trying these in order:
+1. **Render the first page / artboard with pdf.js.** Illustrator saves a PDF copy inside every .ai file unless
+   *Create PDF Compatible File* was turned off. The page is drawn on a transparent background. pdf.js is
+   Apache-2.0, vendored in `public/vendor/pdfjs` (refresh with `npm run vendor:pdfjs`) and loaded only when needed.
+2. **Illustrator's small XMP thumbnail** (about 256 px), if the file has no PDF copy.
+3. **A same-named image:** an AI, EPS, PDF, PSD or TIFF with no picture borrows the thumbnail of a PNG, JPG or SVG
+   with the same name, from the same upload or already in the library. Colour-mode words and separators are
+   ignored when matching, so `Logo_CMYK.ai` pairs with `logo-rgb.png`.
+
+Files over 300 MB are skipped at upload. For those, and for AI/PDF files uploaded earlier, use
+*Edit → Make preview from the AI/PDF*, which reads the file from storage in parts.
+
 ## White logos
 
 Previews of transparent artwork sit on a light checkerboard. If a preview is mostly white or very pale with a
