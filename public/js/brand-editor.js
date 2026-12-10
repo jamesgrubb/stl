@@ -1,4 +1,5 @@
 // Brand tab on the admin page: edit name, theme colours, palette, typography and logo.
+import { parseAse } from "./ase.js";
 import { $, api, applyBrandChrome, cmykToRgb, contrastText, esc, fetchBrand, hexToRgb, parseCmyk, parseRgb, rgbToCmyk, rgbToHex, toast } from "./common.js";
 
 const THEME_FIELDS = [
@@ -195,6 +196,12 @@ function wire() {
     setDirty(true);
   });
 
+  $("#b-import-ase").addEventListener("change", async (e) => {
+    const file = e.target.files[0];
+    e.target.value = "";
+    if (file) importAse(file);
+  });
+
   $("#b-add-colour").addEventListener("click", () => {
     draft.colours.push({ name: "", role: "", hex: "#000000", rgb: "0 0 0", cmyk: "0 0 0 100", pantone: "", _cmykAuto: true });
     renderColours();
@@ -315,6 +322,63 @@ function editColour(el) {
       }
     }
   }
+}
+
+// Merge an .ase file into the draft palette. Nothing is saved until Save is pressed.
+async function importAse(file) {
+  let swatches;
+  try {
+    if (file.size > 2 * 1024 * 1024) throw new Error("That file is over 2 MB; swatch files are usually a few KB");
+    swatches = parseAse(await file.arrayBuffer());
+  } catch (err) {
+    return toast(err.message || "Couldn't read that .ase file");
+  }
+  if (!swatches.length) return toast("No colours found in that file");
+
+  // Our own export (and many others) holds each colour twice, as "Name (CMYK)" and "Name (RGB)": pair them up.
+  const byName = new Map();
+  for (const sw of swatches) {
+    const name = sw.name.replace(/\s*\((cmyk|rgb)\)$/i, "").slice(0, 60) || "Untitled";
+    const key = name.toLowerCase();
+    const entry = byName.get(key) ?? { name, rgb: null, rgbFromCmyk: false, cmyk: null, pantone: "" };
+    if (sw.cmyk) {
+      entry.cmyk = sw.cmyk;
+      if (!entry.rgb) (entry.rgb = sw.rgb), (entry.rgbFromCmyk = true);
+    } else if (!entry.rgb || entry.rgbFromCmyk) (entry.rgb = sw.rgb), (entry.rgbFromCmyk = false);
+    if (sw.spot && /pantone|\b\d{3,4}\s?[CUM]\b/i.test(sw.name)) entry.pantone = sw.name.replace(/^pantone\s*/i, "").slice(0, 60);
+    byName.set(key, entry);
+  }
+
+  let added = 0, updated = 0, skipped = 0;
+  for (const e of byName.values()) {
+    let c = draft.colours.find((x) => x.name.trim().toLowerCase() === e.name.toLowerCase());
+    if (!c) {
+      if (draft.colours.length >= 24) {
+        skipped++;
+        continue;
+      }
+      c = { name: e.name, role: "", hex: "#000000", rgb: "", cmyk: "", pantone: "" };
+      draft.colours.push(c);
+      added++;
+    } else updated++;
+    // An existing colour keeps its own HEX/RGB when the file only has a CMYK version of it.
+    if (c.rgb === "" || !e.rgbFromCmyk || c._hexFromCmyk) {
+      c.hex = rgbToHex(e.rgb);
+      c.rgb = e.rgb.join(" ");
+      c._hexFromCmyk = e.rgbFromCmyk;
+    }
+    if (e.cmyk) (c.cmyk = e.cmyk.join(" ")), (c._cmykAuto = false);
+    else if (!c.cmyk || c._cmykAuto) (c.cmyk = rgbToCmyk(e.rgb).join(" ")), (c._cmykAuto = true);
+    if (e.pantone) c.pantone = e.pantone;
+  }
+  renderColours();
+  setDirty(true);
+  livePreview();
+  toast(
+    `Imported ${added + updated} colour${added + updated === 1 ? "" : "s"}: ${added} added, ${updated} updated` +
+      (skipped ? `, ${skipped} skipped (24 max)` : "") +
+      ". Check them, then Save."
+  );
 }
 
 function editType(el) {

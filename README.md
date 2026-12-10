@@ -104,6 +104,9 @@ used by the live site straight away, with no redeploy:
   RGB and CMYK have one box per channel, so you can Tab between them; pasting "86 31 48 7" into the first box fills them all.
 - **Swatches download:** Brand basics has a *Download swatches (.ase)* button (plus CMYK-only and RGB-only),
   for Illustrator, InDesign and Photoshop. It is built from the palette, so it always matches what's saved.
+- **Swatches import:** *Import swatches (.ase)* under the palette reads an .ase file in the browser (RGB, CMYK, Lab and
+  Gray swatches; Pantone spot names fill the Pantone field). Colours with the same name are updated, others are added;
+  a CMYK-only swatch doesn't replace a colour's existing HEX/RGB. Nothing is saved until you press Save.
 - **Typography:** specimens for Brand basics (role, label, font, weight, sample text).
 
 Fonts must be in the Adobe Fonts kit (see above) to render.

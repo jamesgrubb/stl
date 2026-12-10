@@ -373,3 +373,7 @@ body.has-admin-bar main { padding-bottom: 72px; }
 .swatch-download { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .link-small { font-size: 13px; color: var(--text-muted, inherit); text-decoration: underline; text-underline-offset: 3px; }
 .link-small:hover { color: var(--text); }
+
+.palette-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.palette-actions label.btn { cursor: pointer; }
+.palette-actions .hint { flex-basis: 100%; }

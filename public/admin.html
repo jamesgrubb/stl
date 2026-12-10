@@ -133,7 +133,12 @@
           <p>Shown on Brand basics with HEX, RGB, CMYK and Pantone. Typing a HEX or RGB value fills in the others; CMYK is calculated as a starting point, so replace it with the print values from your guidelines.</p>
           <div class="palette-head" aria-hidden="true"><span></span><span>Name</span><span>Role</span><span>HEX</span><span>RGB</span><span>CMYK</span><span>Pantone</span><span></span></div>
           <div id="b-colours" class="palette"></div>
-          <button type="button" class="btn small" id="b-add-colour">+ Add colour</button>
+          <div class="palette-actions">
+            <button type="button" class="btn small" id="b-add-colour">+ Add colour</button>
+            <label class="btn small" for="b-import-ase">Import swatches (.ase)</label>
+            <input type="file" id="b-import-ase" accept=".ase,application/octet-stream" hidden>
+            <small class="hint">From Illustrator, InDesign or Photoshop. Colours with the same name are updated, new ones are added. Check them, then Save.</small>
+          </div>
         </section>
 
         <section class="panel">
