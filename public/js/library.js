@@ -81,7 +81,66 @@ async function load({ append = false } = {}) {
   assets = append ? [...assets, ...data.assets] : data.assets;
   pages = data.pages;
   $("#result-count").textContent = `${data.total} ${data.total === 1 ? "asset" : "assets"}`;
+  renderActiveFilters();
   renderGrid();
+  if (!assets.length && activeFilters().length) suggestWiderSearch(seq);
+}
+
+/* ---------- Active filters ---------- */
+const FILTER_KEYS = ["q", "category", "kind", "format", "mode", "tag"];
+const activeFilters = () => FILTER_KEYS.filter((k) => state[k]);
+
+function filterLabel(k) {
+  const v = state[k];
+  if (k === "q") return `“${v}”`;
+  if (k === "category") return meta?.categories.find((c) => c.id === v)?.label ?? v;
+  if (k === "kind") return KIND_LABELS[v] ?? v;
+  if (k === "format") return v.toUpperCase();
+  if (k === "mode") return MODE_LABELS[v] ?? v;
+  return `#${v}`;
+}
+
+function renderActiveFilters() {
+  const keys = activeFilters();
+  $("#active-filters").innerHTML = keys.length
+    ? keys.map((k) => `<button type="button" class="filter-chip" data-clear="${k}" aria-label="Remove filter ${esc(filterLabel(k))}">${esc(filterLabel(k))}<span aria-hidden="true">×</span></button>`).join("") +
+      (keys.length > 1 ? `<button type="button" class="link-small" data-clear-all>Clear all</button>` : "")
+    : "";
+}
+
+/** Nothing matched: say which single filter to drop, and how many assets that would show. */
+async function suggestWiderSearch(seq) {
+  const keys = activeFilters();
+  const counts = await Promise.all(
+    keys.map(async (drop) => {
+      const p = new URLSearchParams({ limit: "1" });
+      for (const k of keys) if (k !== drop) p.set(k, state[k]);
+      try {
+        return [drop, (await api(`/api/assets?${p}`)).total];
+      } catch {
+        return [drop, 0];
+      }
+    })
+  );
+  if (seq !== reqSeq) return;
+  const options = counts.filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
+  const box = $("#grid .empty");
+  if (!box) return;
+  box.innerHTML = `<strong>Nothing matches ${keys.map((k) => esc(filterLabel(k))).join(" + ")}</strong>
+    ${keys.length > 1 ? "These filters combine: an asset has to match all of them." : "Try a different search or clear the filter."}
+    <div class="empty-actions">
+      ${options.map(([k, n]) => `<button type="button" class="btn small" data-clear="${k}">Remove ${esc(filterLabel(k))} → ${n} ${n === 1 ? "asset" : "assets"}</button>`).join("")}
+      <button type="button" class="btn small" data-clear-all>Clear all filters</button>
+    </div>`;
+}
+
+function clearFilters(keys) {
+  for (const k of keys) state[k] = "";
+  if (keys.includes("q")) $("#q").value = "";
+  state.page = 1;
+  writeUrl(true);
+  renderFilters();
+  load();
 }
 
 function renderGrid() {
@@ -245,6 +304,8 @@ document.addEventListener("click", (e) => {
   if (t.dataset.category !== undefined) return setFilter("category", t.dataset.category);
   if (t.dataset.kind !== undefined) return setFilter("kind", t.dataset.kind);
   if (t.dataset.tag !== undefined) return setFilter("tag", t.dataset.tag);
+  if (t.dataset.clear) return clearFilters([t.dataset.clear]);
+  if (t.hasAttribute("data-clear-all")) return clearFilters(FILTER_KEYS);
   if (t.dataset.format !== undefined) return setFilter("format", t.dataset.format);
   if (t.dataset.mode !== undefined) return setFilter("mode", t.dataset.mode);
   if (t.dataset.modeLink) {

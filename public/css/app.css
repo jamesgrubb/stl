@@ -428,3 +428,16 @@ body.has-admin-bar main { padding-bottom: 88px; }
 .row-tag { border: 0; background: none; padding: 0; font-size: 12px; color: var(--text-faint); cursor: pointer; }
 .row-tag:hover { color: var(--text); text-decoration: underline; }
 .row-tag[aria-pressed="true"] { color: var(--brand-primary); }
+
+/* Active filters above the grid */
+.active-filters { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-right: auto; }
+.active-filters:empty { display: none; }
+.filter-chip {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px 4px 10px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--brand-primary); background: color-mix(in srgb, var(--brand-primary) 14%, transparent); color: var(--text); font-size: 13px;
+}
+.filter-chip span { color: var(--text-muted); font-size: 15px; line-height: 1; }
+.filter-chip:hover span { color: var(--text); }
+.active-filters .link-small { border: 0; background: none; cursor: pointer; }
+.empty-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 16px; }
+.toolbar:has(.active-filters:not(:empty)) .result-count { margin-right: 0; }
