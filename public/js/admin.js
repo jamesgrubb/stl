@@ -3,7 +3,7 @@ import { hasUnsavedBrandChanges, initBrandEditor, reloadBrand } from "./brand-ed
 import { modelContext, registerAdminTools, unregisterAll } from "./webmcp.js";
 import { epsPreview } from "./eps-preview.js";
 import { pdfThumb } from "./pdf-thumb.js";
-import { loadTags, tagPicker } from "./tag-picker.js";
+import { loadTags, onTagsChange, savedTags, tagPicker } from "./tag-picker.js";
 
 let defaultTags = null; // tag picker for the whole batch
 let editTags = null; // tag picker in the edit dialog
@@ -512,11 +512,32 @@ let managePage = 1;
 let manageAssets = [];
 let manageTimer;
 
+/* Tag filter for the manage list */
+let manageTag = "";
+function renderManageTags() {
+  const used = savedTags().filter((t) => t.n > 0 || t.tag === manageTag);
+  $("#manage-tags").hidden = used.length === 0;
+  $("#manage-tags").innerHTML =
+    `<span class="tp-all-label">Filter by tag</span>` +
+    [`<button type="button" class="tag" data-mtag="" aria-pressed="${!manageTag}">All</button>`, ...used.map((t) => `<button type="button" class="tag" data-mtag="${esc(t.tag)}" aria-pressed="${t.tag === manageTag}">#${esc(t.tag)} <small>${t.n}</small></button>`)].join("");
+}
+function setManageTag(tag) {
+  manageTag = manageTag === tag ? "" : tag;
+  renderManageTags();
+  loadManage();
+}
+onTagsChange(renderManageTags);
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-mtag]");
+  if (b && b.closest("#manage-tags, #manage")) setManageTag(b.dataset.mtag);
+});
+
 async function loadManage({ append = false } = {}) {
   if (!append) managePage = 1;
   const q = $("#manage-q").value.trim();
   const p = new URLSearchParams({ page: managePage, limit: 50, sort: "newest" });
   if (q) p.set("q", q);
+  if (manageTag) p.set("tag", manageTag);
   const data = await api(`/api/assets?${p}`);
   manageAssets = append ? [...manageAssets, ...data.assets] : data.assets;
   $("#manage").innerHTML = manageAssets.length
@@ -524,7 +545,7 @@ async function loadManage({ append = false } = {}) {
         .map(
           (a) => `<tr>
         <td><div class="thumb">${previewHtml(a, { bg: "checker" })}</div></td>
-        <td><a href="/?asset=${a.id}">${esc(a.title)}</a><br><small style="color:var(--text-faint)">${a.tags.map((t) => "#" + esc(t)).join(" ")}</small></td>
+        <td><a href="/?asset=${a.id}">${esc(a.title)}</a><br><span class="row-tags">${a.tags.map((t) => `<button type="button" class="row-tag" data-mtag="${esc(t)}" aria-pressed="${t === manageTag}" title="Show only #${esc(t)}">#${esc(t)}</button>`).join("")}</span></td>
         <td>${esc(meta.categories.find((c) => c.id === a.category)?.label ?? a.category)}</td>
         <td><span class="badge">${esc(a.extension || a.kind)}</span>${a.colorMode ? ` <span class="badge mode-${esc(a.colorMode)}">${esc(a.colorMode === "mixed" ? "RGB+CMYK" : a.colorMode === "gray" ? "Grey" : a.colorMode)}</span>` : ""}</td>
         <td class="num">${fmtBytes(a.sizeBytes)}</td>

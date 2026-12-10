@@ -11,6 +11,13 @@ export function normTag(t) {
   return String(t).trim().toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9\-_.]/g, "").slice(0, 40);
 }
 
+/** The saved tags ([{tag, n}]) and a way to hear when they change (returns an unsubscribe function). */
+export const savedTags = () => library ?? [];
+export function onTagsChange(fn) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
 /** Load (or reload) the saved tags. */
 export function loadTags(token, { force = false } = {}) {
   if (!loading || force) {

@@ -255,6 +255,8 @@ document.addEventListener("click", (e) => {
   if (t.dataset.tagLink) {
     e.preventDefault();
     closeAsset({ push: false });
+    state.q = ""; // a tag from an asset shows everything with that tag, not just the current search
+    $("#q").value = "";
     return setFilter("tag", t.dataset.tagLink);
   }
   if (t.classList.contains("card")) return openAsset(t.dataset.id);

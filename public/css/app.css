@@ -419,3 +419,12 @@ body.has-admin-bar main { padding-bottom: 88px; }
 .tp-saved:hover .tp-del, .tp-del:focus-visible { opacity: 1; }
 .tp-del:hover { color: var(--danger); }
 .qitem .tp-box { min-height: 38px; }
+
+/* Manage list: tag filter and clickable row tags */
+.manage-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: -4px 0 16px; }
+.manage-tags .tp-all-label { margin-right: 4px; }
+.manage-tags .tag small { opacity: .7; margin-left: 3px; font: 600 10px/1 var(--font-mono); }
+.row-tags { display: flex; flex-wrap: wrap; gap: 2px 8px; margin-top: 2px; }
+.row-tag { border: 0; background: none; padding: 0; font-size: 12px; color: var(--text-faint); cursor: pointer; }
+.row-tag:hover { color: var(--text); text-decoration: underline; }
+.row-tag[aria-pressed="true"] { color: var(--brand-primary); }
