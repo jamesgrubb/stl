@@ -42,6 +42,8 @@ export async function api(path, { method = "GET", body, token, headers = {} } = 
   return data;
 }
 
+export const MODE_LABELS = { rgb: "RGB", cmyk: "CMYK", gray: "Greyscale", mixed: "Mixed RGB + CMYK" };
+
 export const KIND_LABELS = {
   image: "Images",
   vector: "Vectors",

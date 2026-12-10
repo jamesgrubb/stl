@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { brandAse, type AseModel } from "./ase";
 import { requireAdmin } from "./auth";
+import { COLOUR_MODES, detectColourMode, HEAD_BYTES, TAIL_BYTES, wantsTail, type ColourMode } from "./colour-mode";
 import { brandCss, BrandError, DEFAULT_LOGO_SVG, loadBrand, saveBrand, validateBrand } from "./brand";
 import { extOf, kindFor, normaliseMime, safeFileName } from "./kinds";
 import { CATEGORIES, CATEGORY_IDS, type AppEnv, type AssetRow, type Env } from "./types";
@@ -25,7 +26,7 @@ app.onError((err, c) => {
 
 app.get("/api/meta", async (c) => {
   const db = c.env.DB;
-  const [cats, kinds, tags, totals] = await db.batch([
+  const [cats, kinds, tags, totals, modes, exts] = await db.batch([
     db.prepare(`SELECT category, COUNT(*) AS n FROM assets WHERE status='ready' GROUP BY category`),
     db.prepare(`SELECT kind, COUNT(*) AS n FROM assets WHERE status='ready' GROUP BY kind`),
     db.prepare(
@@ -33,6 +34,8 @@ app.get("/api/meta", async (c) => {
        WHERE a.status='ready' GROUP BY t.tag ORDER BY n DESC, t.tag LIMIT 60`
     ),
     db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(size_bytes),0) AS bytes FROM assets WHERE status='ready'`),
+    db.prepare(`SELECT color_mode AS mode, COUNT(*) AS n FROM assets WHERE status='ready' AND color_mode IS NOT NULL GROUP BY color_mode`),
+    db.prepare(`SELECT ext, COUNT(*) AS n FROM assets WHERE status='ready' AND ext != '' GROUP BY ext ORDER BY n DESC, ext LIMIT 30`),
   ]);
   const catCounts = Object.fromEntries((cats.results as any[]).map((r) => [r.category, r.n]));
   return c.json({
@@ -41,6 +44,8 @@ app.get("/api/meta", async (c) => {
     categories: CATEGORIES.map((cat) => ({ ...cat, count: catCounts[cat.id] ?? 0 })),
     kinds: kinds.results,
     tags: tags.results,
+    colourModes: modes.results,
+    formats: exts.results,
     totals: totals.results[0],
   });
 });
@@ -50,6 +55,8 @@ app.get("/api/assets", async (c) => {
   const kind = c.req.query("kind");
   const category = c.req.query("category");
   const tag = c.req.query("tag");
+  const mode = c.req.query("mode");
+  const format = c.req.query("format");
   const sort = c.req.query("sort") ?? "newest";
   const limit = clampInt(c.req.query("limit"), 1, 100, 48);
   const page = clampInt(c.req.query("page"), 1, 10_000, 1);
@@ -58,6 +65,8 @@ app.get("/api/assets", async (c) => {
   const params: unknown[] = [];
   if (kind) (where.push("a.kind = ?"), params.push(kind));
   if (category) (where.push("a.category = ?"), params.push(category));
+  if (mode) (where.push("a.color_mode = ?"), params.push(mode.toLowerCase()));
+  if (format) (where.push("a.ext = ?"), params.push(format.toLowerCase().replace(/^\./, "")));
   if (tag) {
     where.push("EXISTS (SELECT 1 FROM asset_tags t WHERE t.asset_id = a.id AND t.tag = ?)");
     params.push(tag.toLowerCase());
@@ -65,8 +74,9 @@ app.get("/api/assets", async (c) => {
   if (q) {
     const like = `%${q.replace(/[\\%_]/g, (m) => "\\" + m)}%`;
     where.push(`(a.title LIKE ? ESCAPE '\\' OR a.description LIKE ? ESCAPE '\\' OR a.file_name LIKE ? ESCAPE '\\'
-      OR EXISTS (SELECT 1 FROM asset_tags t WHERE t.asset_id = a.id AND t.tag LIKE ? ESCAPE '\\'))`);
-    params.push(like, like, like, like);
+      OR EXISTS (SELECT 1 FROM asset_tags t WHERE t.asset_id = a.id AND t.tag LIKE ? ESCAPE '\\')
+      OR a.color_mode = lower(?))`);
+    params.push(like, like, like, like, q);
   }
   const whereSql = where.join(" AND ");
   const order =
@@ -209,8 +219,8 @@ admin.post("/uploads", async (c) => {
   await c.env.DB.batch([
     c.env.DB.prepare(
       `INSERT INTO assets (id, title, description, category, kind, file_key, file_name, mime_type,
-         size_bytes, width, height, duration_seconds, status, upload_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'uploading', ?)`
+         size_bytes, width, height, duration_seconds, status, upload_id, ext)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'uploading', ?, ?)`
     ).bind(
       id,
       (body.title?.trim() || titleFromFileName(fileName)).slice(0, 200),
@@ -224,7 +234,8 @@ admin.post("/uploads", async (c) => {
       intOrNull(body.width),
       intOrNull(body.height),
       Number.isFinite(body.durationSeconds) ? Number(body.durationSeconds) : null,
-      mpu.uploadId
+      mpu.uploadId,
+      extOf(fileName).slice(0, 12)
     ),
     ...tagInserts(c.env.DB, id, tags),
   ]);
@@ -262,7 +273,8 @@ admin.post("/uploads/:id/complete", async (c) => {
   )
     .bind(obj.size, row.id)
     .run();
-  return c.json(present({ ...row, status: "ready", size_bytes: obj.size, upload_id: null }));
+  const color_mode = await detectAndStore(c.env, { ...row, size_bytes: obj.size });
+  return c.json(present({ ...row, status: "ready", size_bytes: obj.size, upload_id: null, color_mode, mode_checked: 1 }));
 });
 
 admin.delete("/uploads/:id", async (c) => {
@@ -294,7 +306,7 @@ admin.put("/assets/:id/thumbnail", async (c) => {
 admin.patch("/assets/:id", async (c) => {
   const row = await getAsset(c.env, c.req.param("id"));
   if (!row) return c.json({ error: "Not found" }, 404);
-  const body = await c.req.json<{ title?: string; description?: string; category?: string; tags?: string[] | string }>();
+  const body = await c.req.json<{ title?: string; description?: string; category?: string; tags?: string[] | string; colorMode?: string | null }>();
 
   const title = body.title !== undefined ? body.title.trim().slice(0, 200) || row.title : row.title;
   const description = body.description !== undefined ? body.description.slice(0, 4000) : row.description;
@@ -308,7 +320,14 @@ admin.patch("/assets/:id", async (c) => {
     stmts.push(c.env.DB.prepare(`DELETE FROM asset_tags WHERE asset_id=?`).bind(row.id));
     stmts.push(...tagInserts(c.env.DB, row.id, normaliseTags(body.tags)));
   }
+  // colorMode: "rgb" | "cmyk" | "gray" | "mixed" sets it, "" or null clears it, "auto" detects it again from the file.
+  if (body.colorMode !== undefined && body.colorMode !== "auto") {
+    const m = String(body.colorMode ?? "").toLowerCase();
+    if (m && !COLOUR_MODES.includes(m as ColourMode)) return c.json({ error: `colorMode must be one of ${COLOUR_MODES.join(", ")}, "auto" or empty` }, 400);
+    stmts.push(c.env.DB.prepare(`UPDATE assets SET color_mode=?, mode_checked=1 WHERE id=?`).bind(m || null, row.id));
+  }
   await c.env.DB.batch(stmts);
+  if (body.colorMode === "auto" && row.status === "ready") await detectAndStore(c.env, row);
   return c.json(present((await getAsset(c.env, row.id))!));
 });
 
@@ -392,7 +411,8 @@ function present(row: AssetRow) {
     category: row.category,
     kind: row.kind,
     fileName: row.file_name,
-    extension: extOf(row.file_name),
+    extension: row.ext || extOf(row.file_name),
+    colorMode: row.color_mode ?? null,
     mimeType: row.mime_type,
     sizeBytes: row.size_bytes,
     width: row.width,
@@ -470,6 +490,27 @@ async function deleteRow(env: Env, id: string) {
   ]);
 }
 
+/** Read the start (and for PDF-like files the end) of the stored file, work out its colour mode and save it. */
+async function detectAndStore(env: Env, row: AssetRow): Promise<ColourMode | null> {
+  let mode: ColourMode | null = null;
+  try {
+    const read = async (offset: number, length: number) => {
+      if (offset >= row.size_bytes) return null;
+      const obj = await env.BUCKET.get(row.file_key, { range: { offset, length: Math.min(length, row.size_bytes - offset) } });
+      return obj ? new Uint8Array(await obj.arrayBuffer()) : null;
+    };
+    const head = await read(0, HEAD_BYTES);
+    if (head) {
+      const tail = wantsTail(row.file_name, row.mime_type) && row.size_bytes > HEAD_BYTES ? await read(Math.max(HEAD_BYTES, row.size_bytes - TAIL_BYTES), TAIL_BYTES) : null;
+      mode = await detectColourMode(row.file_name, row.mime_type, head, tail, read);
+    }
+  } catch (e) {
+    console.warn("colour mode detection failed", row.id, e);
+  }
+  await env.DB.prepare(`UPDATE assets SET color_mode=?, mode_checked=1 WHERE id=?`).bind(mode, row.id).run();
+  return mode;
+}
+
 function normaliseTags(tags: string[] | string | undefined): string[] {
   const list = Array.isArray(tags) ? tags : String(tags ?? "").split(",");
   const out = new Set<string>();
@@ -490,7 +531,7 @@ function guessCategory(mime: string, fileName: string): string {
   if (/logo|wordmark|lockup|monogram/.test(name)) return "logos";
   if (/icon/.test(name)) return "icons";
   if (/guideline|brand-?book/.test(name)) return "guidelines";
-  if (/insta|story|linkedin|tiktok|social|post/.test(name)) return "social";
+  if (/insta|story|stories|linkedin|tiktok|social|post(?!er)/.test(name)) return "social";
   const kind = kindFor(mime, fileName);
   if (kind === "video") return "video";
   if (kind === "font") return "typography";
@@ -544,5 +585,11 @@ export default {
       .bind(`-${STALE_UPLOAD_HOURS} hours`)
       .all<AssetRow>();
     ctx.waitUntil(Promise.all(results.map((row) => abortAndForget(env, row))));
+
+    // Colour mode for assets uploaded before detection existed (or whose detection failed).
+    const pending = await env.DB.prepare(`SELECT * FROM assets WHERE status='ready' AND mode_checked=0 LIMIT 25`).all<AssetRow>();
+    ctx.waitUntil((async () => {
+      for (const row of pending.results) await detectAndStore(env, row);
+    })());
   },
 } satisfies ExportedHandler<Env>;

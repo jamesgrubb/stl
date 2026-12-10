@@ -27,6 +27,9 @@ export interface AssetRow {
   upload_id: string | null;
   created_at: string;
   updated_at: string;
+  color_mode?: string | null; // rgb | cmyk | gray | mixed
+  ext?: string;
+  mode_checked?: number;
   tags?: string | null; // comma-joined, from GROUP_CONCAT
 }
 

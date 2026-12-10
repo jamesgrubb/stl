@@ -1,4 +1,4 @@
-import { $, api, clearAdminToken, esc, fmtBytes, fmtDate, getAdminToken, previewHtml, setAdminToken, toast } from "./common.js";
+import { $, api, clearAdminToken, esc, fmtBytes, fmtDate, getAdminToken, MODE_LABELS, previewHtml, setAdminToken, toast } from "./common.js";
 import { hasUnsavedBrandChanges, initBrandEditor, reloadBrand } from "./brand-editor.js";
 import { modelContext, registerAdminTools, unregisterAll } from "./webmcp.js";
 
@@ -125,7 +125,7 @@ function renderItem(item) {
       <div class="status">
         <span>${esc(item.file.name)} · ${fmtBytes(item.file.size)}${item.dims?.width ? ` · ${item.dims.width}×${item.dims.height}` : ""}</span>
         <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(item.progress * 100)}"><div style="width:${item.progress * 100}%"></div></div>
-        <span data-status>${statusText(item)}</span>
+        <span data-status>${esc(statusText(item))}</span>
       </div>
     </div>
     <div>
@@ -141,7 +141,11 @@ function renderItem(item) {
 
 function statusText(i) {
   if (i.status === "uploading") return `${Math.round(i.progress * 100)}%${i.rate ? ` · ${fmtBytes(i.rate)}/s` : ""}`;
-  if (i.status === "done") return "Uploaded";
+  if (i.status === "done") {
+    const r = i.result;
+    const bits = [r && meta.categories.find((c) => c.id === r.category)?.label, r?.colorMode && MODE_LABELS[r.colorMode]].filter(Boolean);
+    return `Uploaded${bits.length ? " · " + bits.join(" · ") : ""}`;
+  }
   if (i.status === "error") return i.error || "Failed";
   if (i.status === "cancelled") return "Cancelled";
   return "Ready";
@@ -283,7 +287,7 @@ async function uploadOne(item) {
   await Promise.all(Array.from({ length: Math.min(PARALLEL_PARTS, init.partCount) }, worker));
   if (item.cancelled) throw new Error("Cancelled");
 
-  await api(`/api/admin/uploads/${init.id}/complete`, { method: "POST", token, body: { parts } });
+  item.result = await api(`/api/admin/uploads/${init.id}/complete`, { method: "POST", token, body: { parts } });
 
   if (item.thumbBlob) {
     try {
@@ -431,7 +435,7 @@ async function loadManage({ append = false } = {}) {
         <td><div class="thumb">${previewHtml(a, { bg: "checker" })}</div></td>
         <td><a href="/?asset=${a.id}">${esc(a.title)}</a><br><small style="color:var(--text-faint)">${a.tags.map((t) => "#" + esc(t)).join(" ")}</small></td>
         <td>${esc(meta.categories.find((c) => c.id === a.category)?.label ?? a.category)}</td>
-        <td><span class="badge">${esc(a.extension || a.kind)}</span></td>
+        <td><span class="badge">${esc(a.extension || a.kind)}</span>${a.colorMode ? ` <span class="badge mode-${esc(a.colorMode)}">${esc(a.colorMode === "mixed" ? "RGB+CMYK" : a.colorMode === "gray" ? "Grey" : a.colorMode)}</span>` : ""}</td>
         <td class="num">${fmtBytes(a.sizeBytes)}</td>
         <td class="num">${fmtDate(a.createdAt)}</td>
         <td style="white-space:nowrap;text-align:right">
@@ -473,6 +477,7 @@ function openEdit(a) {
   $("#e-title").value = a.title;
   $("#e-category").innerHTML = meta.categories.map((c) => `<option value="${c.id}" ${c.id === a.category ? "selected" : ""}>${esc(c.label)}</option>`).join("");
   $("#e-tags").value = a.tags.join(", ");
+  $("#e-mode").value = a.colorMode ?? "";
   $("#e-desc").value = a.description;
   $("#edit-dialog").showModal();
 }
@@ -483,7 +488,13 @@ $("#edit-dialog").addEventListener("close", async () => {
     await api(`/api/admin/assets/${editing.id}`, {
       method: "PATCH",
       token,
-      body: { title: $("#e-title").value, category: $("#e-category").value, tags: $("#e-tags").value, description: $("#e-desc").value },
+      body: {
+        title: $("#e-title").value,
+        category: $("#e-category").value,
+        tags: $("#e-tags").value,
+        description: $("#e-desc").value,
+        ...($("#e-mode").value !== (editing.colorMode ?? "") ? { colorMode: $("#e-mode").value } : {}),
+      },
     });
     toast("Saved");
     loadManage();

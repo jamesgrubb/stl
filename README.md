@@ -66,8 +66,8 @@ npm run dev                      # http://localhost:8787 (local D1 + R2, no Clou
 
 | Method & path | Auth | Purpose |
 | --- | --- | --- |
-| `GET /api/meta` | – | Categories, file kinds, tags, totals |
-| `GET /api/assets?q=&category=&kind=&tag=&sort=newest\|oldest\|name\|size&page=&limit=` | – | Search & list |
+| `GET /api/meta` | – | Categories, file kinds, formats, colour modes, tags, totals |
+| `GET /api/assets?q=&category=&kind=&format=png&mode=rgb\|cmyk\|gray\|mixed&tag=&sort=newest\|oldest\|name\|size&page=&limit=` | – | Search & list |
 | `GET /api/assets/:id` | – | One asset |
 | `GET /files/:id/:name` (`?download` for attachment) | – | Original file, Range supported |
 | `GET /files/:id/thumb` | – | Preview image |
@@ -76,10 +76,27 @@ npm run dev                      # http://localhost:8787 (local D1 + R2, no Clou
 | `POST /api/admin/uploads/:id/complete` | admin | Finish (`{parts:[{partNumber, etag}]}`) |
 | `DELETE /api/admin/uploads/:id` | admin | Cancel |
 | `PUT /api/admin/assets/:id/thumbnail` | admin | Set preview image |
-| `PATCH /api/admin/assets/:id` | admin | Edit title, description, category, tags |
+| `PATCH /api/admin/assets/:id` | admin | Edit title, description, category, tags, `colorMode` (`"auto"` re-detects) |
 | `DELETE /api/admin/assets/:id` | admin | Delete file and record |
 
 Uploaded files are served with `X-Content-Type-Options: nosniff` and a sandboxing CSP, so an SVG containing script can't run on the library's origin.
+
+## Automatic sorting on upload
+
+- **Title** comes from the file name (`spark_logo-primary.png` → "Spark logo primary").
+- **Category** (when the upload's category is left on *Auto-detect*): words in the file name first
+  (logo/wordmark/lockup → Logos, icon → Icons, guideline/brand book → Guidelines, insta/story/linkedin/tiktok/social/post → Social),
+  otherwise by file type (video, fonts, images → Imagery, vectors → Logos).
+- **Format**: the file extension (PNG, SVG, EPS, AI, PDF…), a filter in the library.
+- **Colour mode** (RGB, CMYK, greyscale, or mixed), read from the file itself after upload. It is used as a library
+  filter and shown as a badge on each asset.
+  - PNG (never CMYK), JPEG, TIFF and PSD: from the image header, which is definitive.
+  - SVG: RGB.
+  - AI, EPS and PDF: a "CMYK" or "RGB" in the file name wins. Otherwise the Illustrator/EPS colour-model comments
+    decide, and failing those, which colour spaces the file uses. A file that leans on both is marked "mixed".
+  - Video, fonts and other documents have no colour mode.
+- To correct a colour mode, use *Edit* in Manage assets (*Detect again* re-reads the file). Assets uploaded before this
+  feature are filled in by the hourly job.
 
 ## Fonts
 

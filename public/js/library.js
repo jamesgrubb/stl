@@ -1,10 +1,12 @@
 import { registerLibraryTools } from "./webmcp.js";
-import { $, api, applyBrandChrome, checkedAdminToken, clearAdminToken, contrastText, copy, esc, fetchBrand, fmtBytes, fmtDate, fmtDuration, headlineHtml, icon, isInlineImage, KIND_LABELS, previewHtml } from "./common.js";
+import { $, api, applyBrandChrome, checkedAdminToken, clearAdminToken, contrastText, copy, esc, fetchBrand, fmtBytes, fmtDate, fmtDuration, headlineHtml, icon, isInlineImage, KIND_LABELS, MODE_LABELS, previewHtml } from "./common.js";
 
 const state = {
   q: "",
   category: "",
   kind: "",
+  format: "",
+  mode: "",
   tag: "",
   sort: "newest",
   page: 1,
@@ -20,13 +22,13 @@ let reqSeq = 0;
 /* ---------- URL <-> state ---------- */
 function readUrl() {
   const p = new URLSearchParams(location.search);
-  for (const k of ["q", "category", "kind", "tag", "sort", "asset"]) state[k] = p.get(k) ?? (k === "sort" ? "newest" : "");
+  for (const k of ["q", "category", "kind", "format", "mode", "tag", "sort", "asset"]) state[k] = p.get(k) ?? (k === "sort" ? "newest" : "");
   state.view = p.get("view") === "brand" ? "brand" : "library";
 }
 function writeUrl(push = false) {
   const p = new URLSearchParams();
   if (state.view === "brand") p.set("view", "brand");
-  for (const k of ["q", "category", "kind", "tag", "asset"]) if (state[k]) p.set(k, state[k]);
+  for (const k of ["q", "category", "kind", "format", "mode", "tag", "asset"]) if (state[k]) p.set(k, state[k]);
   if (state.sort !== "newest") p.set("sort", state.sort);
   const url = `${location.pathname}${p.size ? "?" + p : ""}`;
   history[push ? "pushState" : "replaceState"](null, "", url);
@@ -44,6 +46,18 @@ function renderFilters() {
     .map((k) => `<button class="filter" data-kind="${esc(k.kind)}" aria-pressed="${state.kind === k.kind}">${esc(k.kind ? KIND_LABELS[k.kind] ?? k.kind : "Any type")}<span class="count">${k.n}</span></button>`)
     .join("");
 
+  const formats = meta.formats ?? [];
+  $("#formats-group").hidden = formats.length === 0;
+  $("#formats").innerHTML = [{ ext: "", n: meta.totals.n }, ...formats]
+    .map((f) => `<button class="filter" data-format="${esc(f.ext)}" aria-pressed="${state.format === f.ext}">${f.ext ? esc(f.ext.toUpperCase()) : "Any format"}<span class="count">${f.n}</span></button>`)
+    .join("");
+
+  const modes = (meta.colourModes ?? []).sort((a, b) => Object.keys(MODE_LABELS).indexOf(a.mode) - Object.keys(MODE_LABELS).indexOf(b.mode));
+  $("#modes-group").hidden = modes.length === 0;
+  $("#modes").innerHTML = [{ mode: "", n: null }, ...modes]
+    .map((m) => `<button class="filter" data-mode="${esc(m.mode)}" aria-pressed="${state.mode === m.mode}">${m.mode ? esc(MODE_LABELS[m.mode] ?? m.mode) : "Any"}${m.n == null ? "" : `<span class="count">${m.n}</span>`}</button>`)
+    .join("");
+
   $("#tags-group").hidden = meta.tags.length === 0;
   $("#tags").innerHTML = meta.tags
     .map((t) => `<button class="tag" data-tag="${esc(t.tag)}" aria-pressed="${state.tag === t.tag}">#${esc(t.tag)}</button>`)
@@ -52,11 +66,16 @@ function renderFilters() {
   $("#stats").textContent = meta.totals.n ? `${meta.totals.n} assets · ${fmtBytes(meta.totals.bytes)}` : "";
 }
 
+function modeBadge(a) {
+  if (!a.colorMode || a.colorMode === "gray") return a.colorMode === "gray" ? `<span class="badge mode-gray">Grey</span>` : "";
+  return `<span class="badge mode-${esc(a.colorMode)}" title="${esc(MODE_LABELS[a.colorMode] ?? a.colorMode)}">${a.colorMode === "mixed" ? "RGB+CMYK" : esc(a.colorMode.toUpperCase())}</span>`;
+}
+
 /* ---------- Grid ---------- */
 async function load({ append = false } = {}) {
   const seq = ++reqSeq;
   const p = new URLSearchParams({ sort: state.sort, page: String(state.page), limit: "48" });
-  for (const k of ["q", "category", "kind", "tag"]) if (state[k]) p.set(k, state[k]);
+  for (const k of ["q", "category", "kind", "format", "mode", "tag"]) if (state[k]) p.set(k, state[k]);
   const data = await api(`/api/assets?${p}`);
   if (seq !== reqSeq) return; // a newer search started
   assets = append ? [...assets, ...data.assets] : data.assets;
@@ -68,7 +87,7 @@ async function load({ append = false } = {}) {
 function renderGrid() {
   const grid = $("#grid");
   if (!assets.length) {
-    const filtered = state.q || state.category || state.kind || state.tag;
+    const filtered = state.q || state.category || state.kind || state.format || state.mode || state.tag;
     grid.innerHTML = `<div class="empty" style="grid-column:1/-1"><strong>${filtered ? "Nothing matches" : "No assets yet"}</strong>${
       filtered ? "Try a different search or clear the filters." : 'Add the first files from the <a href="/admin.html">upload page</a>.'
     }</div>`;
@@ -79,7 +98,7 @@ function renderGrid() {
           ${previewHtml(a, { bg: state.bg })}
           <span class="body">
             <span class="title">${esc(a.title)}</span>
-            <span class="meta"><span class="badge ext-${esc(a.extension)}">${esc(a.extension || a.kind)}</span>${fmtBytes(a.sizeBytes)}${
+            <span class="meta"><span class="badge ext-${esc(a.extension)}">${esc(a.extension || a.kind)}</span>${modeBadge(a)}${fmtBytes(a.sizeBytes)}${
               a.width ? ` · ${a.width}×${a.height}` : ""
             }${a.durationSeconds ? ` · ${fmtDuration(a.durationSeconds)}` : ""}</span>
           </span>
@@ -117,7 +136,7 @@ async function openAsset(id, { push = true } = {}) {
     <div class="drawer-backdrop" data-close></div>
     <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
       <header>
-        <span class="badge ext-${esc(a.extension)}">${esc(a.extension || a.kind)}</span>
+        <span class="badge ext-${esc(a.extension)}">${esc(a.extension || a.kind)}</span>${modeBadge(a)}
         <h2 id="drawer-title">${esc(a.title)}</h2>
         <button class="icon-btn" data-close aria-label="Close">${icon("close", 20)}</button>
       </header>
@@ -141,6 +160,7 @@ async function openAsset(id, { push = true } = {}) {
         <dl class="specs">
           <dt>File</dt><dd>${esc(a.fileName)}</dd>
           <dt>Type</dt><dd>${esc(a.mimeType)}</dd>
+          ${a.colorMode ? `<dt>Colour mode</dt><dd><a href="/?mode=${a.colorMode}" data-mode-link="${esc(a.colorMode)}">${esc(MODE_LABELS[a.colorMode] ?? a.colorMode)}</a></dd>` : ""}
           <dt>Size</dt><dd>${fmtBytes(a.sizeBytes)}</dd>
           ${a.width ? `<dt>Dimensions</dt><dd>${a.width} × ${a.height} px</dd>` : ""}
           ${a.durationSeconds ? `<dt>Duration</dt><dd>${fmtDuration(a.durationSeconds)}</dd>` : ""}
@@ -219,6 +239,13 @@ document.addEventListener("click", (e) => {
   if (t.dataset.category !== undefined) return setFilter("category", t.dataset.category);
   if (t.dataset.kind !== undefined) return setFilter("kind", t.dataset.kind);
   if (t.dataset.tag !== undefined) return setFilter("tag", t.dataset.tag);
+  if (t.dataset.format !== undefined) return setFilter("format", t.dataset.format);
+  if (t.dataset.mode !== undefined) return setFilter("mode", t.dataset.mode);
+  if (t.dataset.modeLink) {
+    e.preventDefault();
+    closeAsset({ push: false });
+    return setFilter("mode", t.dataset.modeLink);
+  }
   if (t.dataset.tagLink) {
     e.preventDefault();
     closeAsset({ push: false });

@@ -96,16 +96,20 @@ const searchAssetsTool = tool({
       query: { type: "string", description: "Words to match in titles, descriptions, file names and tags" },
       category: { type: "string", enum: CATEGORY_IDS },
       kind: { type: "string", enum: KINDS, description: "File kind" },
+      format: { type: "string", description: "File extension, e.g. png, svg, eps, ai, pdf" },
+      colorMode: { type: "string", enum: ["rgb", "cmyk", "gray", "mixed"], description: "Colour mode detected from the file (or set by an admin)" },
       tag: { type: "string" },
       limit: { type: "integer", minimum: 1, maximum: 100, default: 20 },
     },
   },
   annotations: { readOnlyHint: true },
-  async execute({ query, category, kind, tag, limit = 20 }) {
+  async execute({ query, category, kind, format, colorMode, tag, limit = 20 }) {
     const p = new URLSearchParams({ limit: String(Math.min(100, Math.max(1, limit))) });
     if (query) p.set("q", query);
     if (category) p.set("category", category);
     if (kind) p.set("kind", kind);
+    if (format) p.set("format", String(format).replace(/^\./, "").toLowerCase());
+    if (colorMode) p.set("mode", colorMode);
     if (tag) p.set("tag", tag);
     const data = await api(`/api/assets?${p}`);
     const abs = (u) => (u ? new URL(u, location.origin).href : null);
@@ -117,6 +121,8 @@ const searchAssetsTool = tool({
         description: a.description,
         category: a.category,
         kind: a.kind,
+        format: a.extension,
+        colorMode: a.colorMode,
         fileName: a.fileName,
         sizeBytes: a.sizeBytes,
         width: a.width,
@@ -407,7 +413,7 @@ export function registerAdminTools(token, hooks) {
     tool({
       name: "update_asset",
       title: "Update an asset's details",
-      description: "Change an asset's title, description, category or tags. Find the id with search_assets. tags replaces the whole tag list.",
+      description: "Change an asset's title, description, category, tags or colour mode. Find the id with search_assets. tags replaces the whole tag list. colorMode \"auto\" detects it again from the file.",
       inputSchema: {
         type: "object",
         properties: {
@@ -416,13 +422,14 @@ export function registerAdminTools(token, hooks) {
           description: { type: "string", maxLength: 4000 },
           category: { type: "string", enum: CATEGORY_IDS },
           tags: { type: "array", items: { type: "string" } },
+          colorMode: { type: "string", enum: ["rgb", "cmyk", "gray", "mixed", "auto", ""] },
         },
         required: ["id"],
       },
       async execute({ id, ...changes }) {
         const asset = await api(`/api/admin/assets/${encodeURIComponent(id)}`, { method: "PATCH", token, body: changes });
         await hooks.onAssetsChange();
-        return ok({ saved: true, id: asset.id, title: asset.title, category: asset.category, tags: asset.tags, description: asset.description });
+        return ok({ saved: true, id: asset.id, title: asset.title, category: asset.category, tags: asset.tags, description: asset.description, colorMode: asset.colorMode });
       },
     }),
   ];

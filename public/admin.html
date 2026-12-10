@@ -163,6 +163,17 @@
       <div class="field"><label for="e-title">Title</label><input class="input" id="e-title" required></div>
       <div class="field"><label for="e-category">Category</label><select class="input" id="e-category"></select></div>
       <div class="field"><label for="e-tags">Tags (comma separated)</label><input class="input" id="e-tags"></div>
+      <div class="field">
+        <label for="e-mode">Colour mode</label>
+        <select class="input" id="e-mode">
+          <option value="">Not set</option>
+          <option value="rgb">RGB</option>
+          <option value="cmyk">CMYK</option>
+          <option value="gray">Greyscale</option>
+          <option value="mixed">Mixed RGB + CMYK</option>
+          <option value="auto">Detect again from the file</option>
+        </select>
+      </div>
       <div class="field"><label for="e-desc">Description / usage notes</label><textarea class="input" id="e-desc"></textarea></div>
       <div class="row">
         <button class="btn" value="cancel" formnovalidate>Cancel</button>
