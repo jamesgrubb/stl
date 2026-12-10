@@ -65,7 +65,9 @@ app.get("/api/assets", async (c) => {
   const params: unknown[] = [];
   if (kind) (where.push("a.kind = ?"), params.push(kind));
   if (category) (where.push("a.category = ?"), params.push(category));
-  if (mode) (where.push("a.color_mode = ?"), params.push(mode.toLowerCase()));
+  // RGB files are for screens and CMYK for print, so mode=screen / mode=print work too.
+  const MODE_ALIAS: Record<string, string> = { screen: "rgb", digital: "rgb", web: "rgb", print: "cmyk" };
+  if (mode) (where.push("a.color_mode = ?"), params.push(MODE_ALIAS[mode.toLowerCase()] ?? mode.toLowerCase()));
   if (format) (where.push("a.ext = ?"), params.push(format.toLowerCase().replace(/^\./, "")));
   // tag=a,b stacks: an asset must carry every tag listed.
   for (const t of new Set((tag ?? "").toLowerCase().split(",").map((x) => x.trim()).filter(Boolean))) {
@@ -77,7 +79,7 @@ app.get("/api/assets", async (c) => {
     where.push(`(a.title LIKE ? ESCAPE '\\' OR a.description LIKE ? ESCAPE '\\' OR a.file_name LIKE ? ESCAPE '\\'
       OR EXISTS (SELECT 1 FROM asset_tags t WHERE t.asset_id = a.id AND t.tag LIKE ? ESCAPE '\\')
       OR a.color_mode = lower(?))`);
-    params.push(like, like, like, like, q);
+    params.push(like, like, like, like, MODE_ALIAS[q.toLowerCase()] ?? q);
   }
   const whereSql = where.join(" AND ");
   const order =

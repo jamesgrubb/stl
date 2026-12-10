@@ -97,7 +97,7 @@ const searchAssetsTool = tool({
       category: { type: "string", enum: CATEGORY_IDS },
       kind: { type: "string", enum: KINDS, description: "File kind" },
       format: { type: "string", description: "File extension, e.g. png, svg, eps, ai, pdf" },
-      colorMode: { type: "string", enum: ["rgb", "cmyk", "gray", "mixed"], description: "Colour mode detected from the file (or set by an admin)" },
+      colorMode: { type: "string", enum: ["rgb", "cmyk", "gray", "mixed"], description: "Colour mode detected from the file (or set by an admin): rgb = for screens, cmyk = for print" },
       tag: { type: "string", description: "A tag, or several separated by commas: assets must have all of them" },
       limit: { type: "integer", minimum: 1, maximum: 100, default: 20 },
     },

@@ -1,5 +1,5 @@
 import { registerLibraryTools } from "./webmcp.js";
-import { $, api, applyBrandChrome, checkedAdminToken, clearAdminToken, contrastText, copy, esc, fetchBrand, fmtBytes, fmtDate, fmtDuration, headlineHtml, icon, isInlineImage, KIND_LABELS, MODE_LABELS, previewHtml } from "./common.js";
+import { $, api, applyBrandChrome, checkedAdminToken, clearAdminToken, contrastText, copy, esc, fetchBrand, fmtBytes, fmtDate, fmtDuration, headlineHtml, icon, isInlineImage, KIND_LABELS, MODE_LABELS, MODE_SHORT, previewHtml } from "./common.js";
 
 const state = {
   q: "",
@@ -55,7 +55,7 @@ function renderFilters() {
   const modes = (meta.colourModes ?? []).sort((a, b) => Object.keys(MODE_LABELS).indexOf(a.mode) - Object.keys(MODE_LABELS).indexOf(b.mode));
   $("#modes-group").hidden = modes.length === 0;
   $("#modes").innerHTML = [{ mode: "", n: null }, ...modes]
-    .map((m) => `<button class="filter" data-mode="${esc(m.mode)}" aria-pressed="${state.mode === m.mode}">${m.mode ? esc(MODE_LABELS[m.mode] ?? m.mode) : "Any colour mode"}<span class="count">${m.n ?? ""}</span></button>`)
+    .map((m) => `<button class="filter" data-mode="${esc(m.mode)}" aria-pressed="${state.mode === m.mode}">${m.mode ? esc(MODE_LABELS[m.mode] ?? m.mode) : "Screen and print"}<span class="count">${m.n ?? ""}</span></button>`)
     .join("");
 
   $("#tags-group").hidden = meta.tags.length === 0;
@@ -68,7 +68,7 @@ function renderFilters() {
 
 function modeBadge(a) {
   if (!a.colorMode || a.colorMode === "gray") return a.colorMode === "gray" ? `<span class="badge mode-gray">Grey</span>` : "";
-  return `<span class="badge mode-${esc(a.colorMode)}" title="${esc(MODE_LABELS[a.colorMode] ?? a.colorMode)}">${a.colorMode === "mixed" ? "RGB+CMYK" : esc(a.colorMode.toUpperCase())}</span>`;
+  return `<span class="badge mode-${esc(a.colorMode)}" title="${esc(MODE_LABELS[a.colorMode] ?? a.colorMode)}">${esc(MODE_SHORT[a.colorMode] ?? a.colorMode.toUpperCase())}</span>`;
 }
 
 /* ---------- Grid ---------- */
@@ -228,7 +228,7 @@ async function openAsset(id, { push = true } = {}) {
         <dl class="specs">
           <dt>File</dt><dd>${esc(a.fileName)}</dd>
           <dt>Type</dt><dd>${esc(a.mimeType)}</dd>
-          ${a.colorMode ? `<dt>Colour mode</dt><dd><a href="/?mode=${a.colorMode}" data-mode-link="${esc(a.colorMode)}">${esc(MODE_LABELS[a.colorMode] ?? a.colorMode)}</a></dd>` : ""}
+          ${a.colorMode ? `<dt>For</dt><dd><a href="/?mode=${a.colorMode}" data-mode-link="${esc(a.colorMode)}">${esc(MODE_LABELS[a.colorMode] ?? a.colorMode)}</a></dd>` : ""}
           <dt>Size</dt><dd>${fmtBytes(a.sizeBytes)}</dd>
           ${a.width ? `<dt>Dimensions</dt><dd>${a.width} × ${a.height} px</dd>` : ""}
           ${a.durationSeconds ? `<dt>Duration</dt><dd>${fmtDuration(a.durationSeconds)}</dd>` : ""}

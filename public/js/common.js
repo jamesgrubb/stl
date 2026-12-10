@@ -42,7 +42,9 @@ export async function api(path, { method = "GET", body, token, headers = {} } = 
   return data;
 }
 
-export const MODE_LABELS = { rgb: "RGB", cmyk: "CMYK", gray: "Greyscale", mixed: "Mixed RGB + CMYK" };
+// RGB assets are for screens, CMYK ones for print: the library calls them that, with the colour mode alongside.
+export const MODE_LABELS = { rgb: "Screen (RGB)", cmyk: "Print (CMYK)", gray: "Greyscale", mixed: "Mixed RGB + CMYK" };
+export const MODE_SHORT = { rgb: "Screen", cmyk: "Print", gray: "Grey", mixed: "RGB+CMYK" };
 
 export const KIND_LABELS = {
   image: "Images",
