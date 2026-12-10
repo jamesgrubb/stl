@@ -164,3 +164,33 @@ export function contrastText(hex) {
   const L = 0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2]);
   return (L + 0.05) / 0.05 >= 1.05 / (L + 0.05) ? "#111111" : "#FFFFFF";
 }
+
+/* ---------- Admin sign-in (shared by every tab on this site) ---------- */
+
+const TOKEN_KEY = "stlAdminToken";
+
+export function getAdminToken() {
+  // Earlier versions kept the token per tab; carry it over once.
+  const legacy = sessionStorage.getItem("adminToken");
+  if (legacy) {
+    localStorage.setItem(TOKEN_KEY, legacy);
+    sessionStorage.removeItem("adminToken");
+  }
+  return localStorage.getItem(TOKEN_KEY) || "";
+}
+
+export const setAdminToken = (t) => localStorage.setItem(TOKEN_KEY, t);
+export const clearAdminToken = () => localStorage.removeItem(TOKEN_KEY);
+
+/** The stored token if the server still accepts it, else "" (and forget it). */
+export async function checkedAdminToken() {
+  const t = getAdminToken();
+  if (!t) return "";
+  try {
+    await api("/api/admin/check", { token: t });
+    return t;
+  } catch (e) {
+    if (e.status === 401) clearAdminToken();
+    return "";
+  }
+}

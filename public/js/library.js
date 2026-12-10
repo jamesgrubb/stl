@@ -1,5 +1,5 @@
 import { registerLibraryTools } from "./webmcp.js";
-import { $, api, applyBrandChrome, contrastText, copy, esc, fetchBrand, fmtBytes, fmtDate, fmtDuration, headlineHtml, icon, isInlineImage, KIND_LABELS, previewHtml } from "./common.js";
+import { $, api, applyBrandChrome, checkedAdminToken, clearAdminToken, contrastText, copy, esc, fetchBrand, fmtBytes, fmtDate, fmtDuration, headlineHtml, icon, isInlineImage, KIND_LABELS, previewHtml } from "./common.js";
 
 const state = {
   q: "",
@@ -127,6 +127,7 @@ async function openAsset(id, { push = true } = {}) {
           <a class="btn primary" href="${esc(a.downloadUrl)}" download>${icon("download")} Download ${esc(a.extension.toUpperCase())} · ${fmtBytes(a.sizeBytes)}</a>
           <button class="btn" data-copy="${esc(abs)}">${icon("link")} Copy link</button>
           <a class="btn" href="${esc(a.url)}" target="_blank" rel="noopener">${icon("open")} Open</a>
+          ${state.isAdmin ? `<a class="btn" href="/admin.html?edit=${encodeURIComponent(a.id)}">Edit details</a>` : ""}
           ${
             a.kind !== "video" && a.kind !== "audio" && (isInlineImage(a) || a.thumbUrl)
               ? `<div class="seg" role="group" aria-label="Preview background">${["checker", "light", "dark"]
@@ -301,6 +302,21 @@ function syncControls() {
 /* ---------- Boot ---------- */
 $("#search-icon").outerHTML = icon("search", 20);
 registerLibraryTools(); // read-only WebMCP tools for AI agents, where the browser supports it
+showAdminControls();
+
+/** When signed in (in any tab), show the edit bar and the Edit brand button. */
+async function showAdminControls() {
+  const signedIn = Boolean(await checkedAdminToken());
+  document.querySelectorAll("[data-admin-only]").forEach((el) => (el.hidden = !signedIn));
+  document.body.classList.toggle("has-admin-bar", signedIn);
+  // Drawer: link each asset to its edit form on the admin page.
+  state.isAdmin = signedIn;
+}
+
+$("#admin-signout").addEventListener("click", () => {
+  clearAdminToken();
+  showAdminControls();
+});
 readUrl();
 syncControls();
 showView();

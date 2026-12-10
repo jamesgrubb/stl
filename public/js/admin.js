@@ -1,11 +1,11 @@
-import { $, api, esc, fmtBytes, fmtDate, previewHtml, toast } from "./common.js";
+import { $, api, clearAdminToken, esc, fmtBytes, fmtDate, getAdminToken, previewHtml, setAdminToken, toast } from "./common.js";
 import { hasUnsavedBrandChanges, initBrandEditor, reloadBrand } from "./brand-editor.js";
 import { modelContext, registerAdminTools, unregisterAll } from "./webmcp.js";
 
 const PARALLEL_PARTS = 4; // chunks in flight per file
 const PART_RETRIES = 4;
 
-let token = sessionStorage.getItem("adminToken") || "";
+let token = getAdminToken();
 let meta = null;
 const queue = []; // { id, file, title, category, tags, status, progress, thumb, dims, assetId, xhrs:Set, cancelled }
 let running = false;
@@ -28,7 +28,7 @@ $("#login").addEventListener("submit", async (e) => {
   const t = $("#token").value.trim();
   if (await checkToken(t)) {
     token = t;
-    sessionStorage.setItem("adminToken", t);
+    setAdminToken(t);
     boot();
   } else {
     $("#login-error").textContent = "That token was not accepted.";
@@ -38,7 +38,7 @@ $("#login").addEventListener("submit", async (e) => {
 
 $("#sign-out").addEventListener("click", () => {
   unregisterAll();
-  sessionStorage.removeItem("adminToken");
+  clearAdminToken();
   location.reload();
 });
 
@@ -505,7 +505,12 @@ async function boot() {
   loadManage();
   initBrandEditor(token).catch((e) => toast(`Brand settings failed to load: ${e.message}`));
   setupWebMcp();
+  // Opened from an asset's "Edit details" button on the library page (read before showTab tidies the URL).
+  const editId = new URLSearchParams(location.search).get("edit");
   showTab(location.hash === "#brand" ? "brand" : "assets");
+  if (editId) {
+    api(`/api/assets/${encodeURIComponent(editId)}`).then(openEdit, () => toast("That asset no longer exists"));
+  }
 }
 
 /** Offer the admin tools to AI agents in this browser (WebMCP), and say whether that worked. */
