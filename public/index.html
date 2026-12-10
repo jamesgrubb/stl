@@ -85,10 +85,6 @@
     </section>
 
     <section class="brand-page" id="brand-view" hidden>
-      <div class="edit-cta" data-admin-only hidden>
-        <p>You're signed in. Change the colours, fonts, name and logo on this page.</p>
-        <a class="btn primary" href="/admin.html#brand">Edit brand</a>
-      </div>
       <div>
         <div class="section-head">
           <h2>Colour</h2>
@@ -109,9 +105,10 @@
   </main>
 
   <div class="admin-bar" id="admin-bar" data-admin-only hidden role="region" aria-label="Admin">
-    <span>Signed in as admin</span>
-    <a href="/admin.html#brand">Edit brand</a>
-    <a href="/admin.html">Upload &amp; manage assets</a>
+    <span class="admin-status">Signed in as admin</span>
+    <!-- The link for the current page is promoted (see showView) -->
+    <a href="/admin.html" data-bar-for="library"><span class="long">Upload &amp; manage</span><span class="short">Upload</span></a>
+    <a href="/admin.html#brand" data-bar-for="brand"><span class="long">Edit brand</span><span class="short">Brand</span></a>
     <button type="button" id="admin-signout">Sign out</button>
   </div>
 

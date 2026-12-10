@@ -55,7 +55,7 @@ function renderFilters() {
   const modes = (meta.colourModes ?? []).sort((a, b) => Object.keys(MODE_LABELS).indexOf(a.mode) - Object.keys(MODE_LABELS).indexOf(b.mode));
   $("#modes-group").hidden = modes.length === 0;
   $("#modes").innerHTML = [{ mode: "", n: null }, ...modes]
-    .map((m) => `<button class="filter" data-mode="${esc(m.mode)}" aria-pressed="${state.mode === m.mode}">${m.mode ? esc(MODE_LABELS[m.mode] ?? m.mode) : "Any"}${m.n == null ? "" : `<span class="count">${m.n}</span>`}</button>`)
+    .map((m) => `<button class="filter" data-mode="${esc(m.mode)}" aria-pressed="${state.mode === m.mode}">${m.mode ? esc(MODE_LABELS[m.mode] ?? m.mode) : "Any colour mode"}<span class="count">${m.n ?? ""}</span></button>`)
     .join("");
 
   $("#tags-group").hidden = meta.tags.length === 0;
@@ -221,6 +221,12 @@ function showView() {
   document.querySelectorAll(".nav a[data-view]").forEach((a) => {
     a.toggleAttribute("aria-current", a.dataset.view === state.view);
     if (a.dataset.view === state.view) a.setAttribute("aria-current", "page");
+  });
+  // Admin bar: the action for this page comes first and is highlighted.
+  document.querySelectorAll("#admin-bar [data-bar-for]").forEach((a) => {
+    const here = a.dataset.barFor === state.view;
+    a.classList.toggle("is-primary", here);
+    a.style.order = here ? "0" : "1";
   });
 }
 

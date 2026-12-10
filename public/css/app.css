@@ -353,23 +353,26 @@ input[type="color"]::-moz-color-swatch { border: 0; border-radius: calc(var(--ra
   background: var(--surface-3); border: 1px solid var(--line); border-radius: 999px;
   box-shadow: 0 10px 30px rgb(0 0 0 / .35); font-size: 14px; white-space: nowrap;
 }
-.admin-bar span { color: var(--text-muted); margin-right: 8px; }
-.admin-bar span::before { content: "●"; color: var(--success); margin-right: 6px; }
+.admin-bar .admin-status { order: -1; color: var(--text-muted); margin-right: 8px; }
+.admin-bar .admin-status::before { content: "●"; color: var(--success); margin-right: 6px; }
 .admin-bar a, .admin-bar button {
   padding: 7px 14px; border-radius: 999px; border: 0; background: none; cursor: pointer; text-decoration: none; font-weight: 600;
 }
 .admin-bar a:hover, .admin-bar button:hover { background: var(--surface-2); }
-.admin-bar a:first-of-type { background: var(--brand-primary); color: var(--brand-primary-ink); }
-body.has-admin-bar main { padding-bottom: 72px; }
-@media (max-width: 640px) { .admin-bar span { display: none; } .admin-bar { padding-left: 6px; } }
-
-.edit-cta {
-  display: flex; align-items: center; gap: 16px; justify-content: space-between; flex-wrap: wrap;
-  padding: 16px 20px; border: 1px dashed var(--brand-primary); border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--brand-primary) 8%, transparent);
+.admin-bar a.is-primary, .admin-bar a.is-primary:hover { background: var(--brand-primary); color: var(--brand-primary-ink); }
+.admin-bar #admin-signout { order: 2; }
+.admin-bar .short { display: none; }
+/* Room under the last row of content so the bar never sits on top of it */
+body.has-admin-bar main { padding-bottom: 88px; }
+@media (max-width: 640px) {
+  .admin-bar { bottom: 10px; padding: 4px; font-size: 13px; }
+  .admin-bar .admin-status { margin: 0 4px 0 8px; font-size: 0; }
+  .admin-bar .admin-status::before { font-size: 12px; margin: 0; }
+  .admin-bar a, .admin-bar button { padding: 7px 12px; }
+  .admin-bar .long { display: none; }
+  .admin-bar .short { display: inline; }
+  body.has-admin-bar main { padding-bottom: 72px; }
 }
-.edit-cta[hidden] { display: none; }
-.edit-cta p { margin: 0; color: var(--text-muted); }
 
 /* Brand basics: colour heading with swatch downloads */
 .section-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; }
