@@ -68,10 +68,10 @@
         <div class="toolbar">
           <span class="result-count" id="result-count" aria-live="polite"></span>
           <div class="active-filters" id="active-filters" aria-label="Active filters"></div>
-          <div class="seg" role="group" aria-label="Preview background" id="bg-toggle">
-            <button type="button" data-bg="checker" aria-pressed="true">Transparent</button>
-            <button type="button" data-bg="light" aria-pressed="false">Light</button>
-            <button type="button" data-bg="dark" aria-pressed="false">Dark</button>
+          <div class="seg" role="group" aria-label="Show assets for" id="bg-toggle">
+            <button type="button" data-bg="checker" aria-pressed="true" title="Every asset, on a transparency grid">All</button>
+            <button type="button" data-bg="light" aria-pressed="false" title="Assets for light backgrounds (and ones that bring their own), shown on light">Light bg</button>
+            <button type="button" data-bg="dark" aria-pressed="false" title="Assets for dark backgrounds (and ones that bring their own), shown on dark">Dark bg</button>
           </div>
           <label class="sr-only" for="sort">Sort</label>
           <select id="sort" class="select">

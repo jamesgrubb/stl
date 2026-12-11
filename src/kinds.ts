@@ -68,3 +68,19 @@ export function safeFileName(name: string): string {
     .slice(0, 120);
   return cleaned || "file";
 }
+
+export const USE_ON = ["light", "dark", "any"] as const;
+export type UseOn = (typeof USE_ON)[number];
+
+/**
+ * Which background a file is made for, guessed from its name (null = can't tell):
+ * backgrounds, patterns and photos bring their own ("any"); white / reversed artwork goes on dark;
+ * black / "on light" artwork goes on light. Same rules as migration 0006 and guessUseOn in public/js/common.js.
+ */
+export function guessUseOn(fileName: string): UseOn | null {
+  const n = fileName.toLowerCase().replace(/[\s\-_.@]/g, "");
+  if (/background|pattern|texture|photo|stars/.test(n)) return "any";
+  if (/white|ondark|reverse|negative|knockout/.test(n)) return "dark";
+  if (/onlight|black|positive/.test(n)) return "light";
+  return null;
+}

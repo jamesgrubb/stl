@@ -31,6 +31,7 @@ export interface AssetRow {
   ext?: string;
   mode_checked?: number;
   brand?: string;
+  use_on?: string | null; // light | dark | any
   tags?: string | null; // comma-joined, from GROUP_CONCAT
 }
 

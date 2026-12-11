@@ -1,5 +1,5 @@
 import { registerLibraryTools } from "./webmcp.js";
-import { $, api, applyBrandChrome, brandId, brandReady, checkedAdminToken, clearAdminToken, contrastText, copy, esc, fetchBrand, fmtBytes, fmtDate, fmtDuration, headlineHtml, icon, isInlineImage, KIND_LABELS, MODE_LABELS, MODE_SHORT, previewHtml, renderBrandTabs, withBrand } from "./common.js";
+import { $, api, applyBrandChrome, brandId, brandReady, checkedAdminToken, clearAdminToken, contrastText, copy, esc, fetchBrand, fmtBytes, fmtDate, fmtDuration, headlineHtml, icon, isInlineImage, KIND_LABELS, MODE_LABELS, MODE_SHORT, previewHtml, USE_ON, renderBrandTabs, withBrand } from "./common.js";
 
 const state = {
   q: "",
@@ -8,9 +8,10 @@ const state = {
   format: "",
   mode: "",
   tag: "",
+  on: "", // light | dark: assets made for that background (plus "any")
   sort: "newest",
   page: 1,
-  bg: localStorage.getItem("previewBg") || "checker",
+  bg: "checker", // preview background; follows the Light bg / Dark bg filter
   view: "library",
   asset: "",
 };
@@ -22,14 +23,16 @@ let reqSeq = 0;
 /* ---------- URL <-> state ---------- */
 function readUrl() {
   const p = new URLSearchParams(location.search);
-  for (const k of ["q", "category", "kind", "format", "mode", "tag", "sort", "asset"]) state[k] = p.get(k) ?? (k === "sort" ? "newest" : "");
+  for (const k of ["q", "category", "kind", "format", "mode", "tag", "on", "sort", "asset"]) state[k] = p.get(k) ?? (k === "sort" ? "newest" : "");
+  if (!["light", "dark"].includes(state.on)) state.on = "";
+  state.bg = state.on || "checker";
   state.view = p.get("view") === "brand" ? "brand" : "library";
 }
 function writeUrl(push = false) {
   const p = new URLSearchParams();
   if (brandId()) p.set("brand", brandId());
   if (state.view === "brand") p.set("view", "brand");
-  for (const k of ["q", "category", "kind", "format", "mode", "tag", "asset"]) if (state[k]) p.set(k, state[k]);
+  for (const k of ["q", "category", "kind", "format", "mode", "tag", "on", "asset"]) if (state[k]) p.set(k, state[k]);
   if (state.sort !== "newest") p.set("sort", state.sort);
   const url = `${location.pathname}${p.size ? "?" + p : ""}`;
   history[push ? "pushState" : "replaceState"](null, "", url);
@@ -76,7 +79,7 @@ function modeBadge(a) {
 async function load({ append = false } = {}) {
   const seq = ++reqSeq;
   const p = new URLSearchParams({ sort: state.sort, page: String(state.page), limit: "48" });
-  for (const k of ["q", "category", "kind", "format", "mode", "tag"]) if (state[k]) p.set(k, state[k]);
+  for (const k of ["q", "category", "kind", "format", "mode", "tag", "on"]) if (state[k]) p.set(k, state[k]);
   const data = await api(withBrand(`/api/assets?${p}`));
   if (seq !== reqSeq) return; // a newer search started
   assets = append ? [...assets, ...data.assets] : data.assets;
@@ -88,7 +91,7 @@ async function load({ append = false } = {}) {
 }
 
 /* ---------- Active filters ---------- */
-const FILTER_KEYS = ["q", "category", "kind", "format", "mode", "tag"];
+const FILTER_KEYS = ["q", "category", "kind", "format", "mode", "on", "tag"];
 // Tags stack (state.tag is "a,b"), so each one is a filter of its own: "tag:a", "tag:b".
 const tagList = () => state.tag.split(",").filter(Boolean);
 const activeFilters = () => FILTER_KEYS.flatMap((k) => (k === "tag" ? tagList().map((t) => `tag:${t}`) : state[k] ? [k] : []));
@@ -101,6 +104,7 @@ function filterLabel(k) {
   if (k === "kind") return KIND_LABELS[v] ?? v;
   if (k === "format") return v.toUpperCase();
   if (k === "mode") return MODE_LABELS[v] ?? v;
+  if (k === "on") return `For ${USE_ON[v]?.toLowerCase() ?? v}`;
   return `#${v}`;
 }
 
@@ -146,6 +150,7 @@ function clearFilters(keys) {
     if (k.startsWith("tag:")) state.tag = tagList().filter((t) => t !== k.slice(4)).join(",");
     else state[k] = "";
   }
+  syncControls();
   if (keys.includes("q")) $("#q").value = "";
   state.page = 1;
   writeUrl(true);
@@ -164,7 +169,7 @@ function renderGrid() {
     grid.innerHTML = assets
       .map(
         (a) => `<button class="card" data-id="${esc(a.id)}">
-          ${previewHtml(a, { bg: state.bg })}
+          ${previewHtml(a, { bg: state.on || "checker" })}
           <span class="body">
             <span class="title">${esc(a.title)}</span>
             <span class="meta"><span class="badge ext-${esc(a.extension)}">${esc(a.extension || a.kind)}</span>${modeBadge(a)}${fmtBytes(a.sizeBytes)}${
@@ -190,6 +195,7 @@ function stageHtml(a) {
 }
 
 async function openAsset(id, { push = true } = {}) {
+  state.bg = state.on || "checker"; // the preview starts on the background the grid is showing
   let a = assets.find((x) => x.id === id);
   if (!a) {
     try {
@@ -234,6 +240,7 @@ async function openAsset(id, { push = true } = {}) {
           ${a.width ? `<dt>Dimensions</dt><dd>${a.width} × ${a.height} px</dd>` : ""}
           ${a.durationSeconds ? `<dt>Duration</dt><dd>${fmtDuration(a.durationSeconds)}</dd>` : ""}
           <dt>Category</dt><dd>${esc(meta?.categories.find((c) => c.id === a.category)?.label ?? a.category)}</dd>
+          ${a.useOn ? `<dt>Use on</dt><dd>${esc(USE_ON[a.useOn] ?? a.useOn)}</dd>` : ""}
           <dt>Added</dt><dd>${fmtDate(a.createdAt)}</dd>
         </dl>
       </div>
@@ -342,7 +349,7 @@ document.addEventListener("click", (e) => {
   if (t.classList.contains("card")) return openAsset(t.dataset.id);
   if (t.hasAttribute("data-close")) return closeAsset();
   if (t.dataset.copy) return copy(t.dataset.copy);
-  if (t.dataset.bg) return setBg(t.dataset.bg);
+  if (t.dataset.bg) return setOn(t.dataset.bg);
   if (t.dataset.stageBg) {
     setBg(t.dataset.stageBg);
     const stage = $("#stage");
@@ -361,11 +368,21 @@ $("#drawer-root").addEventListener("click", (e) => {
   if (e.target.classList.contains("drawer-backdrop")) closeAsset();
 });
 
+// Grid toolbar: All / Light bg / Dark bg. Light and Dark filter to assets made for that background
+// (and ones that bring their own) and show them on it.
+function setOn(bg) {
+  state.on = bg === "light" || bg === "dark" ? bg : "";
+  state.bg = state.on || "checker";
+  state.page = 1;
+  syncControls();
+  writeUrl(true);
+  renderActiveFilters();
+  load();
+}
+
+// The drawer's Transparent / Light / Dark: just the preview behind that one asset.
 function setBg(bg) {
   state.bg = bg;
-  localStorage.setItem("previewBg", bg);
-  document.querySelectorAll("#bg-toggle button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.bg === bg));
-  renderGrid();
 }
 
 let searchTimer;
@@ -411,7 +428,7 @@ window.addEventListener("popstate", () => {
 function syncControls() {
   $("#q").value = state.q;
   $("#sort").value = state.sort;
-  document.querySelectorAll("#bg-toggle button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.bg === state.bg));
+  document.querySelectorAll("#bg-toggle button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.bg === (state.on || "checker")));
 }
 
 /* ---------- Boot ---------- */

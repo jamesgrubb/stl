@@ -482,3 +482,8 @@ body.has-admin-bar main { padding-bottom: 88px; }
 .upload-target { font-weight: 500; color: var(--text-muted); font-size: .7em; margin-left: 6px; }
 #brand-empty { margin-bottom: 24px; }
 .brand-page.is-empty > div:not(.empty) { display: none; }
+
+/* Use on: light / dark / any background */
+.qitem .use-on { grid-column: 1 / -1; justify-self: start; border: 1px solid var(--line); border-radius: 8px; align-items: center; }
+.use-on.guessed button[aria-pressed="true"] { background: transparent; box-shadow: inset 0 0 0 1px var(--text-faint); }
+.use-on.guessed::after { content: "guess"; font: 600 10px/1 var(--font-mono); color: var(--text-faint); text-transform: uppercase; letter-spacing: .06em; padding: 0 8px 0 6px; }

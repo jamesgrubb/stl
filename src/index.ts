@@ -3,7 +3,7 @@ import { brandAse, type AseModel } from "./ase";
 import { requireAdmin } from "./auth";
 import { COLOUR_MODES, detectColourMode, HEAD_BYTES, TAIL_BYTES, wantsTail, type ColourMode } from "./colour-mode";
 import { BRAND_ID, brandCss, BrandError, listBrands, loadBrand, logoUrl, newBrand, placeholderLogo, resolveBrandId, saveBrand, slugify, validateBrand } from "./brand";
-import { extOf, kindFor, normaliseMime, safeFileName } from "./kinds";
+import { extOf, guessUseOn, kindFor, normaliseMime, safeFileName, USE_ON, type UseOn } from "./kinds";
 import { CATEGORIES, CATEGORY_IDS, type AppEnv, type AssetRow, type Env } from "./types";
 
 const MiB = 1024 * 1024;
@@ -70,6 +70,9 @@ app.get("/api/assets", async (c) => {
   const params: unknown[] = [];
   const brandQ = c.req.query("brand");
   if (brandQ) (where.push("a.brand = ?"), params.push(await resolveBrandId(c.env, brandQ)));
+  // on=light|dark: assets made for that background, plus those that bring their own ("any").
+  const on = c.req.query("on");
+  if (on === "light" || on === "dark") (where.push("a.use_on IN (?, 'any')"), params.push(on));
   if (kind) (where.push("a.kind = ?"), params.push(kind));
   if (category) (where.push("a.category = ?"), params.push(category));
   // RGB files are for screens and CMYK for print, so mode=screen / mode=print work too.
@@ -217,6 +220,7 @@ admin.post("/uploads", async (c) => {
     height?: number;
     durationSeconds?: number;
     brand?: string;
+    useOn?: string | null;
   }>();
 
   const brand = await resolveBrandId(c.env, body.brand);
@@ -243,8 +247,8 @@ admin.post("/uploads", async (c) => {
   await c.env.DB.batch([
     c.env.DB.prepare(
       `INSERT INTO assets (id, title, description, category, kind, file_key, file_name, mime_type,
-         size_bytes, width, height, duration_seconds, status, upload_id, ext, brand)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'uploading', ?, ?, ?)`
+         size_bytes, width, height, duration_seconds, status, upload_id, ext, brand, use_on)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'uploading', ?, ?, ?, ?)`
     ).bind(
       id,
       (body.title?.trim() || titleFromFileName(fileName)).slice(0, 200),
@@ -260,7 +264,8 @@ admin.post("/uploads", async (c) => {
       Number.isFinite(body.durationSeconds) ? Number(body.durationSeconds) : null,
       mpu.uploadId,
       extOf(fileName).slice(0, 12),
-      brand
+      brand,
+      body.useOn === undefined ? guessUseOn(fileName) : useOnOrNull(body.useOn)
     ),
     ...tagInserts(c.env.DB, id, tags),
   ]);
@@ -331,7 +336,7 @@ admin.put("/assets/:id/thumbnail", async (c) => {
 admin.patch("/assets/:id", async (c) => {
   const row = await getAsset(c.env, c.req.param("id"));
   if (!row) return c.json({ error: "Not found" }, 404);
-  const body = await c.req.json<{ title?: string; description?: string; category?: string; tags?: string[] | string; colorMode?: string | null; brand?: string }>();
+  const body = await c.req.json<{ title?: string; description?: string; category?: string; tags?: string[] | string; colorMode?: string | null; brand?: string; useOn?: string | null }>();
 
   const title = body.title !== undefined ? body.title.trim().slice(0, 200) || row.title : row.title;
   const description = body.description !== undefined ? body.description.slice(0, 4000) : row.description;
@@ -341,6 +346,10 @@ admin.patch("/assets/:id", async (c) => {
       `UPDATE assets SET title=?, description=?, category=?, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?`
     ).bind(title, description, category, row.id),
   ];
+  if (body.useOn !== undefined) {
+    if (body.useOn && !USE_ON.includes(body.useOn as UseOn)) return c.json({ error: `useOn must be one of ${USE_ON.join(", ")} or empty` }, 400);
+    stmts.push(c.env.DB.prepare(`UPDATE assets SET use_on=? WHERE id=?`).bind(useOnOrNull(body.useOn), row.id));
+  }
   if (body.brand !== undefined) {
     // Move the asset to another brand.
     const brand = await resolveBrandId(c.env, body.brand);
@@ -503,6 +512,10 @@ app.all("/api/*", (c) => c.json({ error: "Not found" }, 404));
 /* Helpers                                                             */
 /* ------------------------------------------------------------------ */
 
+function useOnOrNull(v: unknown): UseOn | null {
+  return USE_ON.includes(v as UseOn) ? (v as UseOn) : null;
+}
+
 async function getAsset(env: Env, id: string): Promise<AssetRow | null> {
   return env.DB.prepare(
     `SELECT a.*, (SELECT GROUP_CONCAT(tag, ',') FROM asset_tags t WHERE t.asset_id = a.id) AS tags
@@ -524,6 +537,7 @@ function present(row: AssetRow) {
     fileName: row.file_name,
     extension: row.ext || extOf(row.file_name),
     colorMode: row.color_mode ?? null,
+    useOn: row.use_on ?? null,
     mimeType: row.mime_type,
     sizeBytes: row.size_bytes,
     width: row.width,

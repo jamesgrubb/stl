@@ -1,4 +1,4 @@
-import { $, api, brandId, brandReady, clearAdminToken, esc, fmtBytes, fmtDate, getAdminToken, MODE_LABELS, previewHtml, renderBrandTabs, setAdminToken, toast, withBrand } from "./common.js";
+import { $, api, brandId, brandReady, clearAdminToken, esc, fmtBytes, fmtDate, getAdminToken, MODE_LABELS, previewHtml, renderBrandTabs, setAdminToken, toast, guessUseOn, USE_ON, USE_ON_SHORT, useOnFromImage, withBrand } from "./common.js";
 import { hasUnsavedBrandChanges, initBrandEditor, reloadBrand } from "./brand-editor.js";
 import { modelContext, registerAdminTools, unregisterAll } from "./webmcp.js";
 import { epsPreview } from "./eps-preview.js";
@@ -84,6 +84,8 @@ function addFiles(list) {
       title: titleFromName(file.name),
       category: $("#default-category").value,
       tags: defaultTags?.value ?? [],
+      useOn: guessUseOn(file.name), // refined from the thumbnail once it loads, unless chosen by hand
+      useOnGuessed: true,
       description: "",
       status: "queued",
       progress: 0,
@@ -132,6 +134,7 @@ function renderItem(item) {
           ${meta.categories.map((c) => `<option value="${c.id}" ${c.id === item.category ? "selected" : ""}>${esc(c.label)}</option>`).join("")}
         </select>
         <div class="q-tags" aria-label="Tags"></div>
+        ${useOnControl(item, editable)}
       </div>
       <div class="status">
         <span>${esc(item.file.name)} · ${fmtBytes(item.file.size)}${item.dims?.width ? ` · ${item.dims.width}×${item.dims.height}` : ""}</span>
@@ -148,7 +151,31 @@ function renderItem(item) {
           : `<button class="btn small danger" data-remove="${item.id}">Remove</button>`
       }
     </div>`;
+  // No guess from the name: look at the picture.
+  const img = el.querySelector(".preview img");
+  if (img && editable && !item.useOn) {
+    const fromImage = () => {
+      if (item.useOn) return;
+      try {
+        item.useOn = useOnFromImage(img);
+      } catch {
+        return;
+      }
+      if (item.useOn) el.querySelector(".use-on").outerHTML = useOnControl(item, true);
+    };
+    img.complete && img.naturalWidth ? fromImage() : img.addEventListener("load", fromImage, { once: true });
+  }
   item.picker = tagPicker(el.querySelector(".q-tags"), { token, value: item.tags, disabled: !editable, placeholder: "Tags…", onChange: (t) => (item.tags = t) });
+}
+
+/** Light / Dark / Any background, as one-of-three buttons. A guess is marked until it's confirmed or changed. */
+function useOnControl(item, editable) {
+  const guessed = item.useOn && item.useOnGuessed;
+  return `<div class="seg use-on${guessed ? " guessed" : ""}" role="radiogroup" aria-label="Use on" title="${guessed ? "Guessed from the file. Click to confirm or change." : "Which background this is made for"}">
+    ${Object.keys(USE_ON)
+      .map((v) => `<button type="button" role="radio" data-use-on="${v}" aria-checked="${item.useOn === v}" aria-pressed="${item.useOn === v}" title="${USE_ON[v]}" ${editable ? "" : "disabled"}>${USE_ON_SHORT[v]}</button>`)
+      .join("")}
+  </div>`;
 }
 
 function statusText(i) {
@@ -182,6 +209,14 @@ $("#queue").addEventListener("input", (e) => {
 $("#queue").addEventListener("click", async (e) => {
   const b = e.target.closest("button");
   if (!b) return;
+  if (b.dataset.useOn) {
+    const item = queue.find((i) => `q-${i.id}` === b.closest(".qitem").id);
+    if (!item) return;
+    item.useOn = item.useOn === b.dataset.useOn && !item.useOnGuessed ? "" : b.dataset.useOn; // click again to clear
+    item.useOnGuessed = false;
+    b.closest(".use-on").outerHTML = useOnControl(item, true);
+    return;
+  }
   if (b.dataset.remove) {
     const idx = queue.findIndex((i) => i.id === b.dataset.remove);
     if (idx > -1) {
@@ -258,6 +293,7 @@ async function uploadOne(item) {
       height: item.dims?.height,
       durationSeconds: item.dims?.duration,
       brand: brandId(),
+      useOn: item.useOn || null,
     },
   });
   item.assetId = init.id;
@@ -591,6 +627,7 @@ function openEdit(a) {
   $("#e-category").innerHTML = meta.categories.map((c) => `<option value="${c.id}" ${c.id === a.category ? "selected" : ""}>${esc(c.label)}</option>`).join("");
   editTags.value = a.tags;
   $("#e-mode").value = a.colorMode ?? "";
+  $("#e-useon").value = a.useOn ?? "";
   $("#e-brand").innerHTML = brandList.map((b) => `<option value="${esc(b.id)}" ${b.id === a.brand ? "selected" : ""}>${esc(b.name)}</option>`).join("");
   $("#e-preview").hidden = !["eps", "epsf", ...PDF_LIKE].includes(a.extension);
   $("#e-make-preview").textContent = `Make preview from the ${a.extension.toUpperCase()}`;
@@ -633,6 +670,7 @@ $("#edit-dialog").addEventListener("close", async () => {
         title: $("#e-title").value,
         category: $("#e-category").value,
         ...($("#e-brand").value && $("#e-brand").value !== editing.brand ? { brand: $("#e-brand").value } : {}),
+        ...($("#e-useon").value !== (editing.useOn ?? "") ? { useOn: $("#e-useon").value || null } : {}),
         tags: editTags.value,
         description: $("#e-desc").value,
         ...($("#e-mode").value !== (editing.colorMode ?? "") ? { colorMode: $("#e-mode").value } : {}),

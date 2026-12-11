@@ -98,18 +98,20 @@ const searchAssetsTool = tool({
       kind: { type: "string", enum: KINDS, description: "File kind" },
       format: { type: "string", description: "File extension, e.g. png, svg, eps, ai, pdf" },
       colorMode: { type: "string", enum: ["rgb", "cmyk", "gray", "mixed"], description: "Colour mode detected from the file (or set by an admin): rgb = for screens, cmyk = for print" },
+      background: { type: "string", enum: ["light", "dark"], description: "Only assets made for this background (plus ones that bring their own)" },
       tag: { type: "string", description: "A tag, or several separated by commas: assets must have all of them" },
       limit: { type: "integer", minimum: 1, maximum: 100, default: 20 },
     },
   },
   annotations: { readOnlyHint: true },
-  async execute({ query, category, kind, format, colorMode, tag, limit = 20 }) {
+  async execute({ query, category, kind, format, colorMode, background, tag, limit = 20 }) {
     const p = new URLSearchParams({ limit: String(Math.min(100, Math.max(1, limit))) });
     if (query) p.set("q", query);
     if (category) p.set("category", category);
     if (kind) p.set("kind", kind);
     if (format) p.set("format", String(format).replace(/^\./, "").toLowerCase());
     if (colorMode) p.set("mode", colorMode);
+    if (background) p.set("on", background);
     if (tag) p.set("tag", tag);
     const data = await api(withBrand(`/api/assets?${p}`));
     const abs = (u) => (u ? new URL(u, location.origin).href : null);
@@ -123,6 +125,7 @@ const searchAssetsTool = tool({
         kind: a.kind,
         format: a.extension,
         colorMode: a.colorMode,
+        useOn: a.useOn,
         fileName: a.fileName,
         sizeBytes: a.sizeBytes,
         width: a.width,
@@ -413,7 +416,7 @@ export function registerAdminTools(token, hooks) {
     tool({
       name: "update_asset",
       title: "Update an asset's details",
-      description: "Change an asset's title, description, category, tags or colour mode. Find the id with search_assets. tags replaces the whole tag list. colorMode \"auto\" detects it again from the file.",
+      description: "Change an asset's title, description, category, tags, colour mode or the background it's made for (useOn: light, dark, any = brings its own background, or an empty string for not set). Find the id with search_assets. tags replaces the whole tag list. colorMode \"auto\" detects it again from the file.",
       inputSchema: {
         type: "object",
         properties: {
@@ -423,13 +426,14 @@ export function registerAdminTools(token, hooks) {
           category: { type: "string", enum: CATEGORY_IDS },
           tags: { type: "array", items: { type: "string" } },
           colorMode: { type: "string", enum: ["rgb", "cmyk", "gray", "mixed", "auto", ""] },
+          useOn: { type: "string", enum: ["light", "dark", "any", ""] },
         },
         required: ["id"],
       },
       async execute({ id, ...changes }) {
         const asset = await api(`/api/admin/assets/${encodeURIComponent(id)}`, { method: "PATCH", token, body: changes });
         await hooks.onAssetsChange();
-        return ok({ saved: true, id: asset.id, title: asset.title, category: asset.category, tags: asset.tags, description: asset.description, colorMode: asset.colorMode });
+        return ok({ saved: true, id: asset.id, title: asset.title, category: asset.category, tags: asset.tags, description: asset.description, colorMode: asset.colorMode, useOn: asset.useOn });
       },
     }),
   ];

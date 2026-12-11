@@ -120,6 +120,36 @@ export function isLightArtwork(img) {
   return opaque > 0 && opaque < pixels * 0.97 && light / opaque >= 0.8;
 }
 
+/* ---------- Which background an asset is for ---------- */
+
+export const USE_ON = { light: "Light backgrounds", dark: "Dark backgrounds", any: "Any background" };
+export const USE_ON_SHORT = { light: "Light bg", dark: "Dark bg", any: "Any bg" };
+
+/** Guess from the file name (same rules as the server's guessUseOn). "" when it can't tell. */
+export function guessUseOn(fileName) {
+  const n = String(fileName).toLowerCase().replace(/[\s\-_.@]/g, "");
+  if (/background|pattern|texture|photo|stars/.test(n)) return "any";
+  if (/white|ondark|reverse|negative|knockout/.test(n)) return "dark";
+  if (/onlight|black|positive/.test(n)) return "light";
+  return "";
+}
+
+/** Guess from the picture: no transparency → it brings its own background; light ink → dark; otherwise light. */
+export function useOnFromImage(img) {
+  const n = 48;
+  const scale = Math.min(1, n / Math.max(img.naturalWidth || n, img.naturalHeight || n));
+  const w = Math.max(1, Math.round((img.naturalWidth || n) * scale));
+  const h = Math.max(1, Math.round((img.naturalHeight || n) * scale));
+  const ctx = Object.assign(document.createElement("canvas"), { width: w, height: h }).getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0, w, h);
+  const d = ctx.getImageData(0, 0, w, h).data;
+  let opaque = 0;
+  for (let i = 3; i < d.length; i += 4) if (d[i] >= 32) opaque++;
+  if (!opaque) return "";
+  if (opaque >= (d.length / 4) * 0.97) return "any";
+  return isLightArtwork(img) ? "dark" : "light";
+}
+
 function checkTone(img) {
   const box = img.closest(".preview");
   if (!box || !img.naturalWidth) return;

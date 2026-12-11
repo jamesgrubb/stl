@@ -237,3 +237,25 @@ type styles, swatch downloads and assets; tags are shared.
   `/api/meta` and `/api/assets` take `?brand=<id>` (without it, the brand routes use the first brand and
   `/api/assets` searches every brand). Admin: `POST /api/admin/brands {name}`, `PUT /api/admin/brands/order {order}`,
   `DELETE /api/admin/brands/:id`; uploads take `brand`, and `PATCH /api/admin/assets/:id {brand}` moves an asset.
+
+## Light, dark or any background
+
+Each asset can say which background it's made for (*Use on*):
+
+| Use on | For | Examples |
+| --- | --- | --- |
+| Light backgrounds | dark or full-colour artwork | `*OnLight*`, `*Black*`, `*OffBlack*` logos |
+| Dark backgrounds | white or reversed artwork | `*White*`, `*OffWhite*`, `*OnDark*`, `*Reversed*` logos |
+| Any background | it brings its own background | patterns, background images, photos, a logo already placed on a background |
+
+- **Uploading:** each file in the queue has *Light bg / Dark bg / Any bg* buttons. It starts with a guess (marked
+  GUESS): first from the file name (rules above, `guessUseOn` in `src/kinds.ts` and `public/js/common.js`), otherwise
+  from the picture (no transparency → any; mostly white ink → dark; otherwise light). Click to confirm or change;
+  click the chosen one again to clear it.
+- **Editing:** *Use on* in the Edit dialog (or *Not set*).
+- **Library:** the *All / Light bg / Dark bg* buttons above the grid are filters. *Light bg* shows assets for light
+  backgrounds plus the "any" ones, on a light background (`?on=light`); *Dark bg* likewise. Assets not set yet only
+  show under *All*.
+- Migration 0006 filled in existing assets from their file names; the rest stay *Not set* until edited.
+- API: `GET /api/assets?on=light|dark`; uploads and `PATCH /api/admin/assets/:id` take `useOn` (`light`, `dark`,
+  `any`, or null).

@@ -175,6 +175,16 @@
       <h2>Edit asset</h2>
       <div class="field"><label for="e-title">Title</label><input class="input" id="e-title" required></div>
       <div class="field"><label for="e-category">Category</label><select class="input" id="e-category"></select></div>
+      <div class="field">
+        <label for="e-useon">Use on</label>
+        <select class="input" id="e-useon">
+          <option value="">Not set</option>
+          <option value="light">Light backgrounds</option>
+          <option value="dark">Dark backgrounds</option>
+          <option value="any">Any background (brings its own, e.g. a pattern or photo)</option>
+        </select>
+        <small class="hint">The library's Light bg / Dark bg buttons show assets made for that background, plus “any”.</small>
+      </div>
       <div class="field"><label for="e-brand">Brand</label><select class="input" id="e-brand"></select><small class="hint">Change it to move the asset to another brand's library.</small></div>
       <div class="field">
         <label>Tags</label>
