@@ -32,6 +32,7 @@ export interface AssetRow {
   mode_checked?: number;
   brand?: string;
   use_on?: string | null; // light | dark | any
+  uses_count?: number; // layouts: how many assets it uses
   tags?: string | null; // comma-joined, from GROUP_CONCAT
 }
 
@@ -43,6 +44,7 @@ export const CATEGORIES = [
   { id: "video", label: "Video & motion" },
   { id: "social", label: "Social" },
   { id: "templates", label: "Templates" },
+  { id: "layouts", label: "Layouts" },
   { id: "typography", label: "Typography" },
   { id: "guidelines", label: "Guidelines" },
   { id: "other", label: "Other" },

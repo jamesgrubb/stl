@@ -416,7 +416,7 @@ export function registerAdminTools(token, hooks) {
     tool({
       name: "update_asset",
       title: "Update an asset's details",
-      description: "Change an asset's title, description, category, tags, colour mode or the background it's made for (useOn: light, dark, any = brings its own background, or an empty string for not set). Find the id with search_assets. tags replaces the whole tag list. colorMode \"auto\" detects it again from the file.",
+      description: "Change an asset's title, description, category, tags, colour mode, the background it's made for, or (for a layout, category layouts) the assets it uses (useOn: light, dark, any = brings its own background, or an empty string for not set). Find the id with search_assets. tags replaces the whole tag list. colorMode \"auto\" detects it again from the file.",
       inputSchema: {
         type: "object",
         properties: {
@@ -427,6 +427,7 @@ export function registerAdminTools(token, hooks) {
           tags: { type: "array", items: { type: "string" } },
           colorMode: { type: "string", enum: ["rgb", "cmyk", "gray", "mixed", "auto", ""] },
           useOn: { type: "string", enum: ["light", "dark", "any", ""] },
+          uses: { type: "array", items: { type: "string" }, description: "Layouts only: ids of the assets this layout is built from, in order. Replaces the whole list." },
         },
         required: ["id"],
       },

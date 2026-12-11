@@ -174,7 +174,7 @@ function renderGrid() {
             <span class="title">${esc(a.title)}</span>
             <span class="meta"><span class="badge ext-${esc(a.extension)}">${esc(a.extension || a.kind)}</span>${modeBadge(a)}${fmtBytes(a.sizeBytes)}${
               a.width ? ` · ${a.width}×${a.height}` : ""
-            }${a.durationSeconds ? ` · ${fmtDuration(a.durationSeconds)}` : ""}</span>
+            }${a.durationSeconds ? ` · ${fmtDuration(a.durationSeconds)}` : ""}${a.usesCount ? ` · uses ${a.usesCount}` : ""}</span>
           </span>
         </button>`
       )
@@ -232,6 +232,7 @@ async function openAsset(id, { push = true } = {}) {
         </div>
         ${a.description ? `<p class="desc">${esc(a.description)}</p>` : ""}
         ${a.tags.length ? `<div class="tags">${a.tags.map((t) => `<a class="tag" href="/?tag=${encodeURIComponent(t)}" data-tag-link="${esc(t)}">#${esc(t)}</a>`).join("")}</div>` : ""}
+        <div id="drawer-links"></div>
         <dl class="specs">
           <dt>File</dt><dd>${esc(a.fileName)}</dd>
           <dt>Type</dt><dd>${esc(a.mimeType)}</dd>
@@ -247,6 +248,26 @@ async function openAsset(id, { push = true } = {}) {
     </aside>`;
   $("#drawer-root [data-close]:not(.drawer-backdrop)").focus();
   document.body.style.overflow = "hidden";
+  renderLinks(a).catch(() => {});
+}
+
+/** Layouts: "Uses" (the assets it's built from) and, on any asset, "Used in" (the layouts that use it). */
+async function renderLinks(a) {
+  const full = a.uses ? a : await api(`/api/assets/${encodeURIComponent(a.id)}`);
+  const box = $("#drawer-links");
+  if (!box || state.asset !== a.id) return;
+  const list = (title, items, hint) =>
+    items.length
+      ? `<section class="links"><h3>${title} <small>${items.length}</small></h3>${hint ? `<p class="hint">${hint}</p>` : ""}<div class="link-grid">${items
+          .map(
+            (x) => `<a class="link-card" href="/?asset=${encodeURIComponent(x.id)}" data-open-asset="${esc(x.id)}" title="${esc(x.title)}">
+              ${previewHtml(x, { bg: "checker" })}<span>${esc(x.title)}</span><small>${esc(x.extension.toUpperCase())}${x.useOn ? ` · ${esc(USE_ON[x.useOn])}` : ""}</small></a>`
+          )
+          .join("")}</div></section>`
+      : "";
+  box.innerHTML =
+    list("Uses these assets", full.uses ?? [], "Everything this layout is built from. Open one to download it.") +
+    list("Used in these layouts", full.usedIn ?? [], "");
 }
 
 function closeAsset({ push = true } = {}) {
@@ -347,6 +368,10 @@ document.addEventListener("click", (e) => {
     return setFilter("tag", t.dataset.tagLink);
   }
   if (t.classList.contains("card")) return openAsset(t.dataset.id);
+  if (t.dataset.openAsset) {
+    e.preventDefault();
+    return openAsset(t.dataset.openAsset);
+  }
   if (t.hasAttribute("data-close")) return closeAsset();
   if (t.dataset.copy) return copy(t.dataset.copy);
   if (t.dataset.bg) return setOn(t.dataset.bg);

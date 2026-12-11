@@ -633,8 +633,85 @@ function openEdit(a) {
   $("#e-make-preview").textContent = `Make preview from the ${a.extension.toUpperCase()}`;
   $("#e-preview-note").textContent = a.thumbUrl ? "Has a preview." : "No preview yet.";
   $("#e-desc").value = a.description;
+  editUses = null;
+  renderUses();
   $("#edit-dialog").showModal();
+  // The list rows don't carry links: fetch them for this asset.
+  api(`/api/assets/${encodeURIComponent(a.id)}`)
+    .then((full) => {
+      if (editing?.id !== a.id) return;
+      editUses = full.uses ?? [];
+      editing.uses = editUses.map((x) => x.id);
+      renderUses();
+    })
+    .catch(() => {});
 }
+
+/* Layouts: the assets this one uses */
+let editUses = null; // [asset] while the dialog is open; null until loaded
+let usesTimer;
+const usesFound = new Map(); // search results by id
+function renderUses() {
+  const isLayout = $("#e-category").value === "layouts";
+  $("#e-uses-field").hidden = !isLayout && !editUses?.length;
+  $("#e-uses").innerHTML =
+    editUses === null
+      ? `<li class="hint">Loading…</li>`
+      : editUses
+          .map(
+            (x, i) => `<li data-id="${esc(x.id)}">${previewHtml(x, { bg: "checker" })}<span>${esc(x.title)} <small>${esc(x.extension.toUpperCase())}</small></span>
+              <button type="button" class="icon-btn" data-uses-move="-1" ${i ? "" : "disabled"} aria-label="Move ${esc(x.title)} up">↑</button>
+              <button type="button" class="icon-btn danger" data-uses-remove aria-label="Remove ${esc(x.title)}">×</button></li>`
+          )
+          .join("") || `<li class="hint">None yet. Search below to add the logos, patterns, photos and fonts it's built from.</li>`;
+}
+$("#e-category").addEventListener("change", renderUses);
+$("#e-uses").addEventListener("click", (e) => {
+  const li = e.target.closest("li[data-id]");
+  const b = e.target.closest("button");
+  if (!li || !b || !editUses) return;
+  const i = editUses.findIndex((x) => x.id === li.dataset.id);
+  if (b.hasAttribute("data-uses-remove")) editUses.splice(i, 1);
+  else if (b.dataset.usesMove && i > 0) [editUses[i - 1], editUses[i]] = [editUses[i], editUses[i - 1]];
+  renderUses();
+});
+async function searchUses() {
+  const q = $("#e-uses-q").value.trim();
+  const box = $("#e-uses-results");
+  if (!q) return ((box.hidden = true), $("#e-uses-q").setAttribute("aria-expanded", "false"));
+  const { assets } = await api(withBrand(`/api/assets?${new URLSearchParams({ q, limit: "12", sort: "name" })}`));
+  const taken = new Set([editing?.id, ...(editUses ?? []).map((x) => x.id)]);
+  const found = assets.filter((x) => !taken.has(x.id));
+  found.forEach((x) => usesFound.set(x.id, x));
+  box.innerHTML = found.length
+    ? found.map((x) => `<li role="option" data-add="${esc(x.id)}">${previewHtml(x, { bg: "checker" })}<span>${esc(x.title)} <small>${esc(x.extension.toUpperCase())}</small></span></li>`).join("")
+    : `<li class="hint">Nothing else matches “${esc(q)}”</li>`;
+  box.hidden = false;
+  $("#e-uses-q").setAttribute("aria-expanded", "true");
+}
+$("#e-uses-q").addEventListener("input", () => {
+  clearTimeout(usesTimer);
+  usesTimer = setTimeout(() => searchUses().catch((e) => toast(e.message)), 200);
+});
+$("#e-uses-q").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault(); // pick the first result rather than submit the dialog
+    $("#e-uses-results [data-add]")?.click();
+  } else if (e.key === "Escape" && !$("#e-uses-results").hidden) {
+    e.preventDefault();
+    e.stopPropagation();
+    $("#e-uses-results").hidden = true;
+  }
+});
+$("#e-uses-results").addEventListener("click", (e) => {
+  const li = e.target.closest("[data-add]");
+  if (!li || !editUses) return;
+  editUses.push(usesFound.get(li.dataset.add));
+  renderUses();
+  $("#e-uses-q").value = "";
+  $("#e-uses-results").hidden = true;
+  $("#e-uses-q").focus();
+});
 
 // Build a thumbnail from the preview inside an EPS that is already uploaded (reads only the parts it needs).
 $("#e-make-preview").addEventListener("click", async () => {
@@ -674,6 +751,7 @@ $("#edit-dialog").addEventListener("close", async () => {
         tags: editTags.value,
         description: $("#e-desc").value,
         ...($("#e-mode").value !== (editing.colorMode ?? "") ? { colorMode: $("#e-mode").value } : {}),
+        ...(editUses && JSON.stringify(editUses.map((x) => x.id)) !== JSON.stringify(editing.uses ?? []) ? { uses: editUses.map((x) => x.id) } : {}),
       },
     });
     toast("Saved");

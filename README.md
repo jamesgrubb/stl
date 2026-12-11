@@ -259,3 +259,18 @@ Each asset can say which background it's made for (*Use on*):
 - Migration 0006 filled in existing assets from their file names; the rest stay *Not set* until edited.
 - API: `GET /api/assets?on=light|dark`; uploads and `PATCH /api/admin/assets/:id` take `useOn` (`light`, `dark`,
   `any`, or null).
+
+## Layouts
+
+A layout is an example of the brand in use (a social post, the plenary screen, a poster) together with the assets it's
+built from.
+
+1. Upload the example (PNG, JPG, PDF…). Names with *layout*, *mockup* or *example* go to the **Layouts** category
+   automatically; otherwise pick it in the queue or in Edit.
+2. *Manage assets* → *Edit*: with the category set to Layouts, **Assets used in this layout** appears. Search this
+   brand's assets, press Enter or click to add, ↑ to reorder, × to remove, then Save.
+3. In the library the layout's page lists **Uses these assets** (thumbnails, each opens that asset), and every one of
+   those assets lists **Used in these layouts**. Layout cards say "uses N".
+
+Stored in `asset_links` (migration 0007). `GET /api/assets/:id` returns `uses` and `usedIn`;
+`PATCH /api/admin/assets/:id {uses: [id, …]}` sets the list.

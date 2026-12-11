@@ -175,6 +175,16 @@
       <h2>Edit asset</h2>
       <div class="field"><label for="e-title">Title</label><input class="input" id="e-title" required></div>
       <div class="field"><label for="e-category">Category</label><select class="input" id="e-category"></select></div>
+      <div class="field" id="e-uses-field" hidden>
+        <label for="e-uses-q">Assets used in this layout</label>
+        <ol class="uses-list" id="e-uses"></ol>
+        <div class="uses-search">
+          <input class="input" id="e-uses-q" type="search" placeholder="Search this brand's assets to add…" autocomplete="off"
+            role="combobox" aria-expanded="false" aria-controls="e-uses-results">
+          <ul class="uses-results" id="e-uses-results" role="listbox" hidden></ul>
+        </div>
+        <small class="hint">The library shows these on the layout's page, and links each asset back to the layouts that use it.</small>
+      </div>
       <div class="field">
         <label for="e-useon">Use on</label>
         <select class="input" id="e-useon">

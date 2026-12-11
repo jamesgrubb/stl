@@ -487,3 +487,31 @@ body.has-admin-bar main { padding-bottom: 88px; }
 .qitem .use-on { grid-column: 1 / -1; justify-self: start; border: 1px solid var(--line); border-radius: 8px; align-items: center; }
 .use-on.guessed button[aria-pressed="true"] { background: transparent; box-shadow: inset 0 0 0 1px var(--text-faint); }
 .use-on.guessed::after { content: "guess"; font: 600 10px/1 var(--font-mono); color: var(--text-faint); text-transform: uppercase; letter-spacing: .06em; padding: 0 8px 0 6px; }
+
+/* Layouts: the assets a layout uses, and the layouts an asset is used in */
+.links { margin: 18px 0 6px; }
+.links h3 { margin: 0 0 4px; font: 700 15px var(--font-display); }
+.links h3 small { font: 600 11px/1 var(--font-mono); color: var(--text-faint); margin-left: 4px; }
+.links .hint { margin: 0 0 10px; }
+.link-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
+.link-card { display: grid; gap: 4px; text-decoration: none; color: var(--text); font-size: 12px; line-height: 1.3; }
+.link-card .preview { aspect-ratio: 1; border-radius: var(--radius-sm); border: 1px solid var(--line); }
+.link-card .preview img { padding: 10%; }
+.link-card:hover .preview { border-color: var(--brand-primary); }
+.link-card span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.link-card small { color: var(--text-faint); font-size: 11px; }
+
+/* Edit dialog: picking a layout's assets */
+.uses-list, .uses-results { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.uses-list li, .uses-results li { display: flex; align-items: center; gap: 10px; padding: 4px 6px; border-radius: 6px; font-size: 13px; }
+.uses-list li { background: var(--surface-2); }
+.uses-list li > span, .uses-results li > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.uses-list li small, .uses-results li small { color: var(--text-faint); font: 600 10px var(--font-mono); margin-left: 4px; }
+.uses-list .preview, .uses-results .preview { width: 36px; height: 36px; flex: none; border-radius: 4px; aspect-ratio: 1; }
+.uses-list .preview img, .uses-results .preview img { padding: 8%; }
+.uses-list .fileicon, .uses-results .fileicon { font-size: 8px; gap: 0; } .uses-list .fileicon svg, .uses-results .fileicon svg { width: 16px; height: 16px; }
+.uses-list li.hint { background: none; padding: 4px 0; }
+.uses-search { position: relative; margin-top: 6px; }
+.uses-results { position: absolute; z-index: 5; left: 0; right: 0; top: calc(100% + 4px); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 4px; max-height: 260px; overflow: auto; box-shadow: 0 10px 30px rgb(0 0 0 / .4); }
+.uses-results li { cursor: pointer; }
+.uses-results li:hover { background: var(--surface-3); }

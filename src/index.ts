@@ -104,7 +104,8 @@ app.get("/api/assets", async (c) => {
   const [rows, count] = await db.batch([
     db
       .prepare(
-        `SELECT a.*, (SELECT GROUP_CONCAT(tag, ',') FROM asset_tags t WHERE t.asset_id = a.id) AS tags
+        `SELECT a.*, (SELECT GROUP_CONCAT(tag, ',') FROM asset_tags t WHERE t.asset_id = a.id) AS tags,
+           (SELECT COUNT(*) FROM asset_links l WHERE l.layout_id = a.id) AS uses_count
          FROM assets a WHERE ${whereSql} ORDER BY ${order} LIMIT ? OFFSET ?`
       )
       .bind(...params, limit, (page - 1) * limit),
@@ -123,7 +124,7 @@ app.get("/api/assets", async (c) => {
 app.get("/api/assets/:id", async (c) => {
   const row = await getAsset(c.env, c.req.param("id"));
   if (!row || row.status !== "ready") return c.json({ error: "Not found" }, 404);
-  return c.json(present(row));
+  return c.json({ ...present(row), ...(await links(c.env, row.id)) });
 });
 
 /* ------------------------------------------------------------------ */
@@ -336,7 +337,7 @@ admin.put("/assets/:id/thumbnail", async (c) => {
 admin.patch("/assets/:id", async (c) => {
   const row = await getAsset(c.env, c.req.param("id"));
   if (!row) return c.json({ error: "Not found" }, 404);
-  const body = await c.req.json<{ title?: string; description?: string; category?: string; tags?: string[] | string; colorMode?: string | null; brand?: string; useOn?: string | null }>();
+  const body = await c.req.json<{ title?: string; description?: string; category?: string; tags?: string[] | string; colorMode?: string | null; brand?: string; useOn?: string | null; uses?: string[] }>();
 
   const title = body.title !== undefined ? body.title.trim().slice(0, 200) || row.title : row.title;
   const description = body.description !== undefined ? body.description.slice(0, 4000) : row.description;
@@ -349,6 +350,17 @@ admin.patch("/assets/:id", async (c) => {
   if (body.useOn !== undefined) {
     if (body.useOn && !USE_ON.includes(body.useOn as UseOn)) return c.json({ error: `useOn must be one of ${USE_ON.join(", ")} or empty` }, 400);
     stmts.push(c.env.DB.prepare(`UPDATE assets SET use_on=? WHERE id=?`).bind(useOnOrNull(body.useOn), row.id));
+  }
+  if (body.uses !== undefined) {
+    // Layouts: the assets this one is built from, in order. Replaces the whole list.
+    if (!Array.isArray(body.uses) || body.uses.length > 60) return c.json({ error: "uses must be a list of up to 60 asset ids" }, 400);
+    const ids = [...new Set(body.uses.map(String))].filter((x) => x !== row.id);
+    stmts.push(c.env.DB.prepare(`DELETE FROM asset_links WHERE layout_id=?`).bind(row.id));
+    ids.forEach((id, i) =>
+      stmts.push(
+        c.env.DB.prepare(`INSERT INTO asset_links (layout_id, asset_id, position) SELECT ?, id, ? FROM assets WHERE id=? AND status='ready'`).bind(row.id, i, id)
+      )
+    );
   }
   if (body.brand !== undefined) {
     // Move the asset to another brand.
@@ -368,7 +380,7 @@ admin.patch("/assets/:id", async (c) => {
   }
   await c.env.DB.batch(stmts);
   if (body.colorMode === "auto" && row.status === "ready") await detectAndStore(c.env, row);
-  return c.json(present((await getAsset(c.env, row.id))!));
+  return c.json({ ...present((await getAsset(c.env, row.id))!), ...(await links(c.env, row.id)) });
 });
 
 /* ------------------------------------------------------------------ */
@@ -516,6 +528,16 @@ function useOnOrNull(v: unknown): UseOn | null {
   return USE_ON.includes(v as UseOn) ? (v as UseOn) : null;
 }
 
+/** For one asset: the assets it uses (if it's a layout) and the layouts that use it. */
+async function links(env: Env, id: string) {
+  const sel = `SELECT a.*, (SELECT GROUP_CONCAT(tag, ',') FROM asset_tags t WHERE t.asset_id = a.id) AS tags FROM asset_links l`;
+  const [uses, usedIn] = await env.DB.batch([
+    env.DB.prepare(`${sel} JOIN assets a ON a.id = l.asset_id WHERE l.layout_id = ? AND a.status = 'ready' ORDER BY l.position`).bind(id),
+    env.DB.prepare(`${sel} JOIN assets a ON a.id = l.layout_id WHERE l.asset_id = ? AND a.status = 'ready' ORDER BY a.title`).bind(id),
+  ]);
+  return { uses: (uses.results as AssetRow[]).map(present), usedIn: (usedIn.results as AssetRow[]).map(present) };
+}
+
 async function getAsset(env: Env, id: string): Promise<AssetRow | null> {
   return env.DB.prepare(
     `SELECT a.*, (SELECT GROUP_CONCAT(tag, ',') FROM asset_tags t WHERE t.asset_id = a.id) AS tags
@@ -538,6 +560,7 @@ function present(row: AssetRow) {
     extension: row.ext || extOf(row.file_name),
     colorMode: row.color_mode ?? null,
     useOn: row.use_on ?? null,
+    usesCount: row.uses_count ?? undefined,
     mimeType: row.mime_type,
     sizeBytes: row.size_bytes,
     width: row.width,
@@ -611,6 +634,7 @@ async function abortAndForget(env: Env, row: AssetRow) {
 async function deleteRow(env: Env, id: string) {
   await env.DB.batch([
     env.DB.prepare(`DELETE FROM asset_tags WHERE asset_id=?`).bind(id),
+    env.DB.prepare(`DELETE FROM asset_links WHERE layout_id=? OR asset_id=?`).bind(id, id),
     env.DB.prepare(`DELETE FROM assets WHERE id=?`).bind(id),
   ]);
 }
@@ -659,6 +683,7 @@ function guessCategory(mime: string, fileName: string): string {
   if (/logo|wordmark|lockup|monogram/.test(name)) return "logos";
   if (/icon/.test(name)) return "icons";
   if (/guideline|brand-?book/.test(name)) return "guidelines";
+  if (/layout|mock-?up|example|in-?use|composition/.test(name)) return "layouts";
   if (/insta|story|stories|linkedin|tiktok|social|post(?!er)/.test(name)) return "social";
   const kind = kindFor(mime, fileName);
   if (kind === "video") return "video";
