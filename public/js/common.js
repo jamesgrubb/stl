@@ -156,7 +156,61 @@ export async function copy(text, msg = "Copied") {
 
 /* ---------- Brand ---------- */
 
-export const fetchBrand = () => api("/api/brand");
+// Several brands share the library. The current one comes from ?brand= or the last one viewed (brand-boot.js
+// reads it before the styles load); brandReady checks it against the list and falls back to the first brand.
+export const brandId = () => window.STL_BRAND || "";
+
+function setBrandId(id) {
+  window.STL_BRAND = id;
+  try {
+    localStorage.setItem("stlBrand", id);
+  } catch {}
+}
+
+/** The URL with ?brand=<current brand> added. */
+export function withBrand(url, id = brandId()) {
+  if (!id) return url;
+  const u = new URL(url, location.origin);
+  u.searchParams.set("brand", id);
+  return u.pathname + u.search + u.hash;
+}
+
+/** Resolves to { id, brands } once the current brand is known. Await it before calling brand-scoped APIs. */
+export const brandReady = api("/api/brands").then(({ brands }) => {
+  const id = brands.some((b) => b.id === brandId()) ? brandId() : brands[0]?.id ?? "";
+  setBrandId(id);
+  return { id, brands };
+});
+
+export const fetchBrand = async () => {
+  await brandReady;
+  return api(withBrand("/api/brand"));
+};
+
+/**
+ * Brand tabs in #brand-tabs. hrefFor(id) gives each tab's link (a full page load, so the theme changes too);
+ * canLeave() may return false to stay put (e.g. while files upload).
+ */
+export async function renderBrandTabs({ hrefFor = (id) => `?brand=${id}`, canLeave = () => true } = {}) {
+  const nav = document.getElementById("brand-tabs");
+  if (!nav) return;
+  const { id, brands } = await brandReady;
+  nav.hidden = brands.length < 2;
+  nav.innerHTML = brands
+    .map(
+      (b) => `<a href="${esc(hrefFor(b.id))}" data-brand-tab="${esc(b.id)}" ${b.id === id ? `aria-current="page"` : ""} style="--tab-colour:${esc(b.primary)}">
+        <img src="${esc(b.logoUrl)}" alt=""><span>${esc(b.name)}</span><small>${b.assets}</small></a>`
+    )
+    .join("");
+  nav.onclick = (e) => {
+    const a = e.target.closest("[data-brand-tab]");
+    if (!a) return;
+    if (a.dataset.brandTab === id || !canLeave()) return e.preventDefault();
+    a.href = hrefFor(a.dataset.brandTab); // worked out now: the page may have changed view since the tabs were drawn
+    setBrandId(a.dataset.brandTab);
+  };
+  nav.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
 
 /** Put the brand name and logo into the header and tab title. */
 export function applyBrandChrome(brand, pageTitle = "Brand Library") {

@@ -6,7 +6,7 @@
 // WebMCP is a draft (W3C Web Machine Learning CG). Drafts have exposed it as
 // document.modelContext and as navigator.modelContext, so both are checked.
 
-import { api, cmykToRgb, fetchBrand, hexToRgb, parseCmyk, parseRgb, rgbToCmyk, rgbToHex } from "./common.js";
+import { api, brandId, cmykToRgb, fetchBrand, hexToRgb, parseCmyk, parseRgb, rgbToCmyk, rgbToHex, withBrand } from "./common.js";
 
 const CATEGORY_IDS = ["logos", "icons", "imagery", "video", "social", "templates", "typography", "guidelines", "other"];
 const KINDS = ["image", "vector", "video", "audio", "document", "font", "archive", "design", "other"];
@@ -76,7 +76,7 @@ const getBrandTool = tool({
   name: "get_brand",
   title: "Get brand settings",
   description:
-    "Get the brand's name, tagline, headline, site theme colours and fonts, colour palette (each colour with name, role, HEX, RGB, CMYK and Pantone) and typography styles.",
+    "Get the brand's (the brand whose tab is open on this page) name, tagline, headline, site theme colours and fonts, colour palette (each colour with name, role, HEX, RGB, CMYK and Pantone) and typography styles.",
   inputSchema: { type: "object", properties: {} },
   annotations: { readOnlyHint: true },
   async execute() {
@@ -89,7 +89,7 @@ const searchAssetsTool = tool({
   name: "search_assets",
   title: "Search brand assets",
   description:
-    "Search the brand asset library (logos, icons, imagery, video, templates and more). Returns titles, categories, tags, file type, size and download links.",
+    "Search the asset library of the brand whose tab is open (logos, icons, imagery, video, templates and more). Returns titles, categories, tags, file type, size and download links.",
   inputSchema: {
     type: "object",
     properties: {
@@ -111,7 +111,7 @@ const searchAssetsTool = tool({
     if (format) p.set("format", String(format).replace(/^\./, "").toLowerCase());
     if (colorMode) p.set("mode", colorMode);
     if (tag) p.set("tag", tag);
-    const data = await api(`/api/assets?${p}`);
+    const data = await api(withBrand(`/api/assets?${p}`));
     const abs = (u) => (u ? new URL(u, location.origin).href : null);
     return ok({
       total: data.total,
@@ -155,7 +155,7 @@ export function registerAdminTools(token, hooks) {
     if (hooks.isDirty()) throw new Error("The Brand tab has unsaved edits. Ask the person to save or discard them, then try again.");
     const { updatedAt, logoUrl, ...brand } = await fetchBrand();
     const summary = mutate(brand);
-    await api("/api/admin/brand", { method: "PUT", token, body: brand });
+    await api(withBrand("/api/admin/brand"), { method: "PUT", token, body: brand });
     await hooks.onBrandChange();
     return summary;
   };
@@ -367,7 +367,7 @@ export function registerAdminTools(token, hooks) {
       inputSchema: { type: "object", properties: { svg: { type: "string", description: "Complete <svg>…</svg> markup" } }, required: ["svg"] },
       async execute({ svg }) {
         const blob = svgBlob(svg);
-        const res = await api("/api/admin/brand/logo", { method: "PUT", token, body: blob, headers: { "Content-Type": "image/svg+xml" } });
+        const res = await api(withBrand("/api/admin/brand/logo"), { method: "PUT", token, body: blob, headers: { "Content-Type": "image/svg+xml" } });
         await hooks.onBrandChange();
         return ok({ saved: true, logoUrl: new URL(res.logoUrl, location.origin).href });
       },
@@ -396,7 +396,7 @@ export function registerAdminTools(token, hooks) {
         const init = await api("/api/admin/uploads", {
           method: "POST",
           token,
-          body: { fileName, mimeType: "image/svg+xml", size: blob.size, title: input.title, description: input.description ?? "", category: input.category, tags: input.tags ?? [], ...dims },
+          body: { fileName, mimeType: "image/svg+xml", size: blob.size, title: input.title, description: input.description ?? "", category: input.category, tags: input.tags ?? [], brand: brandId(), ...dims },
         });
         try {
           const part = await api(`/api/admin/uploads/${init.id}/parts/1`, { method: "PUT", token, body: blob });

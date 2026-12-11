@@ -448,3 +448,37 @@ body.has-admin-bar main { padding-bottom: 88px; }
 .empty-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 16px; }
 .toolbar:has(.active-filters:not(:empty)) .result-count { margin-right: 0; }
 .tags-hint { margin: 8px 0 0; }
+
+/* ---------- Brand tabs (one per brand, under the top bar) ---------- */
+.brand-tabs {
+  display: flex; gap: 4px; padding: 0 max(0px, calc(clamp(16px, 4vw, 40px) - 14px)); overflow-x: auto; scrollbar-width: none;
+  border-bottom: 1px solid var(--line); background: var(--bg, var(--brand-ink));
+}
+.brand-tabs::-webkit-scrollbar { display: none; }
+.brand-tabs a {
+  display: flex; align-items: center; gap: 8px; flex: none; padding: 12px 14px 11px; text-decoration: none;
+  color: var(--text-muted); font-size: 14px; font-weight: 600; border-bottom: 3px solid transparent; white-space: nowrap;
+}
+.brand-tabs a:hover { color: var(--text); }
+.brand-tabs a[aria-current="page"] { color: var(--text); border-bottom-color: var(--tab-colour, var(--brand-primary)); }
+.brand-tabs img { width: 20px; height: 20px; object-fit: contain; border-radius: 5px; }
+.brand-tabs small { font: 600 11px/1 var(--font-mono); color: var(--text-faint); font-variant-numeric: tabular-nums; }
+@media (max-width: 700px) {
+  .brand-tabs { padding: 0 10px; }
+  .brand-tabs a { padding: 10px 10px 9px; font-size: 13px; }
+}
+
+/* Admin: the brands list */
+.brand-list { list-style: none; padding: 0; margin: 12px 0; display: grid; gap: 6px; }
+.brand-list li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); flex-wrap: wrap; }
+.brand-list li[aria-current="true"] { border-color: var(--brand-primary); }
+.brand-list img { width: 24px; height: 24px; object-fit: contain; border-radius: 6px; }
+.brand-list a { font-weight: 600; color: var(--text); text-decoration: none; }
+.brand-list a:hover { text-decoration: underline; }
+.brand-list small { color: var(--text-faint); }
+.brand-row-actions { margin-left: auto; display: flex; gap: 4px; }
+.brand-add { display: flex; gap: 8px; max-width: 460px; }
+.brand-add .input { flex: 1; }
+.upload-target { font-weight: 500; color: var(--text-muted); font-size: .7em; margin-left: 6px; }
+#brand-empty { margin-bottom: 24px; }
+.brand-page.is-empty > div:not(.empty) { display: none; }

@@ -1,5 +1,5 @@
 import { registerLibraryTools } from "./webmcp.js";
-import { $, api, applyBrandChrome, checkedAdminToken, clearAdminToken, contrastText, copy, esc, fetchBrand, fmtBytes, fmtDate, fmtDuration, headlineHtml, icon, isInlineImage, KIND_LABELS, MODE_LABELS, MODE_SHORT, previewHtml } from "./common.js";
+import { $, api, applyBrandChrome, brandId, brandReady, checkedAdminToken, clearAdminToken, contrastText, copy, esc, fetchBrand, fmtBytes, fmtDate, fmtDuration, headlineHtml, icon, isInlineImage, KIND_LABELS, MODE_LABELS, MODE_SHORT, previewHtml, renderBrandTabs, withBrand } from "./common.js";
 
 const state = {
   q: "",
@@ -27,6 +27,7 @@ function readUrl() {
 }
 function writeUrl(push = false) {
   const p = new URLSearchParams();
+  if (brandId()) p.set("brand", brandId());
   if (state.view === "brand") p.set("view", "brand");
   for (const k of ["q", "category", "kind", "format", "mode", "tag", "asset"]) if (state[k]) p.set(k, state[k]);
   if (state.sort !== "newest") p.set("sort", state.sort);
@@ -76,7 +77,7 @@ async function load({ append = false } = {}) {
   const seq = ++reqSeq;
   const p = new URLSearchParams({ sort: state.sort, page: String(state.page), limit: "48" });
   for (const k of ["q", "category", "kind", "format", "mode", "tag"]) if (state[k]) p.set(k, state[k]);
-  const data = await api(`/api/assets?${p}`);
+  const data = await api(withBrand(`/api/assets?${p}`));
   if (seq !== reqSeq) return; // a newer search started
   assets = append ? [...assets, ...data.assets] : data.assets;
   pages = data.pages;
@@ -122,7 +123,7 @@ async function suggestWiderSearch(seq) {
       const tags = rest.filter((k) => k.startsWith("tag:")).map(valueOf);
       if (tags.length) p.set("tag", tags.join(","));
       try {
-        return [drop, (await api(`/api/assets?${p}`)).total];
+        return [drop, (await api(withBrand(`/api/assets?${p}`))).total];
       } catch {
         return [drop, 0];
       }
@@ -256,6 +257,10 @@ function closeAsset({ push = true } = {}) {
 async function renderBrand() {
   const brand = await fetchBrand();
   applyBrandChrome(brand);
+  document.querySelectorAll("[data-swatches]").forEach((a) => (a.href = withBrand(`/api/brand/swatches.ase${a.dataset.swatches ? `?model=${a.dataset.swatches}` : ""}`)));
+  const empty = brand.colours.length + brand.typography.length === 0;
+  $("#brand-empty").hidden = !empty;
+  $("#brand-view").classList.toggle("is-empty", empty);
   $("#headline").innerHTML = headlineHtml(brand.headline, brand.highlight);
   $("#tagline").textContent = brand.tagline;
   $("#swatches").innerHTML = brand.colours
@@ -430,8 +435,12 @@ $("#admin-signout").addEventListener("click", () => {
 readUrl();
 syncControls();
 showView();
+await brandReady;
+writeUrl(); // put ?brand= in the address bar so the link can be shared
+// A tab keeps you on the same page (assets or brand basics) and drops the filters, which belong to the old brand.
+renderBrandTabs({ hrefFor: (id) => `/?brand=${id}${state.view === "brand" ? "&view=brand" : ""}` });
 renderBrand().catch(() => {});
-meta = await api("/api/meta");
+meta = await api(withBrand("/api/meta"));
 renderFilters();
 await load();
 if (state.asset) openAsset(state.asset, { push: false });

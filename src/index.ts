@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { brandAse, type AseModel } from "./ase";
 import { requireAdmin } from "./auth";
 import { COLOUR_MODES, detectColourMode, HEAD_BYTES, TAIL_BYTES, wantsTail, type ColourMode } from "./colour-mode";
-import { brandCss, BrandError, DEFAULT_LOGO_SVG, loadBrand, saveBrand, validateBrand } from "./brand";
+import { BRAND_ID, brandCss, BrandError, listBrands, loadBrand, logoUrl, newBrand, placeholderLogo, resolveBrandId, saveBrand, slugify, validateBrand } from "./brand";
 import { extOf, kindFor, normaliseMime, safeFileName } from "./kinds";
 import { CATEGORIES, CATEGORY_IDS, type AppEnv, type AssetRow, type Env } from "./types";
 
@@ -24,22 +24,27 @@ app.onError((err, c) => {
 /* Public: browse                                                      */
 /* ------------------------------------------------------------------ */
 
+// Counts for the filters. ?brand=<id> counts one brand's assets; without it, every brand's.
 app.get("/api/meta", async (c) => {
   const db = c.env.DB;
+  const brand = c.req.query("brand") ? await resolveBrandId(c.env, c.req.query("brand")) : null;
+  const where = brand ? `a.status='ready' AND a.brand=?` : `a.status='ready' AND ?1 IS NULL`;
+  const q = (sql: string) => db.prepare(sql).bind(brand);
   const [cats, kinds, tags, totals, modes, exts] = await db.batch([
-    db.prepare(`SELECT category, COUNT(*) AS n FROM assets WHERE status='ready' GROUP BY category`),
-    db.prepare(`SELECT kind, COUNT(*) AS n FROM assets WHERE status='ready' GROUP BY kind`),
-    db.prepare(
+    q(`SELECT category, COUNT(*) AS n FROM assets a WHERE ${where} GROUP BY category`),
+    q(`SELECT kind, COUNT(*) AS n FROM assets a WHERE ${where} GROUP BY kind`),
+    q(
       `SELECT t.tag, COUNT(*) AS n FROM asset_tags t JOIN assets a ON a.id=t.asset_id
-       WHERE a.status='ready' GROUP BY t.tag ORDER BY n DESC, t.tag LIMIT 60`
+       WHERE ${where} GROUP BY t.tag ORDER BY n DESC, t.tag LIMIT 60`
     ),
-    db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(size_bytes),0) AS bytes FROM assets WHERE status='ready'`),
-    db.prepare(`SELECT color_mode AS mode, COUNT(*) AS n FROM assets WHERE status='ready' AND color_mode IS NOT NULL GROUP BY color_mode`),
-    db.prepare(`SELECT ext, COUNT(*) AS n FROM assets WHERE status='ready' AND ext != '' GROUP BY ext ORDER BY n DESC, ext LIMIT 30`),
+    q(`SELECT COUNT(*) AS n, COALESCE(SUM(size_bytes),0) AS bytes FROM assets a WHERE ${where}`),
+    q(`SELECT color_mode AS mode, COUNT(*) AS n FROM assets a WHERE ${where} AND color_mode IS NOT NULL GROUP BY color_mode`),
+    q(`SELECT ext, COUNT(*) AS n FROM assets a WHERE ${where} AND ext != '' GROUP BY ext ORDER BY n DESC, ext LIMIT 30`),
   ]);
   const catCounts = Object.fromEntries((cats.results as any[]).map((r) => [r.category, r.n]));
   return c.json({
     name: c.env.LIBRARY_NAME ?? "Brand Library",
+    brand,
     maxUploadBytes: maxUpload(c.env),
     categories: CATEGORIES.map((cat) => ({ ...cat, count: catCounts[cat.id] ?? 0 })),
     kinds: kinds.results,
@@ -63,6 +68,8 @@ app.get("/api/assets", async (c) => {
 
   const where: string[] = ["a.status = 'ready'"];
   const params: unknown[] = [];
+  const brandQ = c.req.query("brand");
+  if (brandQ) (where.push("a.brand = ?"), params.push(await resolveBrandId(c.env, brandQ)));
   if (kind) (where.push("a.kind = ?"), params.push(kind));
   if (category) (where.push("a.category = ?"), params.push(category));
   // RGB files are for screens and CMYK for print, so mode=screen / mode=print work too.
@@ -120,14 +127,24 @@ app.get("/api/assets/:id", async (c) => {
 /* Public: brand settings (colours, type, name, logo)                  */
 /* ------------------------------------------------------------------ */
 
-app.get("/api/brand", async (c) => {
-  const brand = await loadBrand(c.env);
+// Every brand, in tab order.
+app.get("/api/brands", async (c) => {
   c.header("Cache-Control", "no-cache");
-  return c.json({ ...brand, logoUrl: `/api/brand/logo?v=${brand.logo?.version ?? 0}` });
+  return c.json({ brands: await listBrands(c.env) });
+});
+
+// One brand's settings: ?brand=<id>, or the first brand.
+const brandParam = (c: { env: Env; req: { query(k: string): string | undefined } }) => resolveBrandId(c.env, c.req.query("brand"));
+
+app.get("/api/brand", async (c) => {
+  const id = await brandParam(c);
+  const brand = await loadBrand(c.env, id);
+  c.header("Cache-Control", "no-cache");
+  return c.json({ id, ...brand, logoUrl: logoUrl(id, brand) });
 });
 
 app.get("/api/brand.css", async (c) => {
-  const brand = await loadBrand(c.env);
+  const brand = await loadBrand(c.env, await brandParam(c));
   return c.body(brandCss(brand), 200, {
     "Content-Type": "text/css; charset=utf-8",
     "Cache-Control": "no-cache",
@@ -138,7 +155,7 @@ app.get("/api/brand.css", async (c) => {
 app.get("/api/brand/swatches.ase", async (c) => {
   const q = c.req.query("model");
   const model: AseModel = q === "cmyk" || q === "rgb" ? q : "both";
-  const brand = await loadBrand(c.env);
+  const brand = await loadBrand(c.env, await brandParam(c));
   const slug = brand.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "brand";
   const name = `${slug}-swatches${model === "both" ? "" : `-${model}`}.ase`;
   return c.body(brandAse(brand, model), 200, {
@@ -150,9 +167,11 @@ app.get("/api/brand/swatches.ase", async (c) => {
 });
 
 app.get("/api/brand/logo", async (c) => {
-  const brand = await loadBrand(c.env);
-  if (brand.logo) return serveObject(c.req.raw, c.env, brand.logo.key, { cache: "public, max-age=300", contentType: brand.logo.type });
-  return c.body(DEFAULT_LOGO_SVG, 200, { "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=300" });
+  const brand = await loadBrand(c.env, await brandParam(c));
+  // Versioned URLs (?v=) change whenever the logo does, so they can be cached; a bare URL can't.
+  const cache = c.req.query("brand") && c.req.query("v") ? "public, max-age=300" : "no-cache";
+  if (brand.logo) return serveObject(c.req.raw, c.env, brand.logo.key, { cache, contentType: brand.logo.type });
+  return c.body(placeholderLogo(brand), 200, { "Content-Type": "image/svg+xml", "Cache-Control": cache });
 });
 
 /* ------------------------------------------------------------------ */
@@ -197,8 +216,10 @@ admin.post("/uploads", async (c) => {
     width?: number;
     height?: number;
     durationSeconds?: number;
+    brand?: string;
   }>();
 
+  const brand = await resolveBrandId(c.env, body.brand);
   const fileName = String(body.fileName ?? "").trim();
   const size = Number(body.size);
   if (!fileName) return c.json({ error: "fileName is required" }, 400);
@@ -222,8 +243,8 @@ admin.post("/uploads", async (c) => {
   await c.env.DB.batch([
     c.env.DB.prepare(
       `INSERT INTO assets (id, title, description, category, kind, file_key, file_name, mime_type,
-         size_bytes, width, height, duration_seconds, status, upload_id, ext)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'uploading', ?, ?)`
+         size_bytes, width, height, duration_seconds, status, upload_id, ext, brand)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'uploading', ?, ?, ?)`
     ).bind(
       id,
       (body.title?.trim() || titleFromFileName(fileName)).slice(0, 200),
@@ -238,7 +259,8 @@ admin.post("/uploads", async (c) => {
       intOrNull(body.height),
       Number.isFinite(body.durationSeconds) ? Number(body.durationSeconds) : null,
       mpu.uploadId,
-      extOf(fileName).slice(0, 12)
+      extOf(fileName).slice(0, 12),
+      brand
     ),
     ...tagInserts(c.env.DB, id, tags),
   ]);
@@ -309,7 +331,7 @@ admin.put("/assets/:id/thumbnail", async (c) => {
 admin.patch("/assets/:id", async (c) => {
   const row = await getAsset(c.env, c.req.param("id"));
   if (!row) return c.json({ error: "Not found" }, 404);
-  const body = await c.req.json<{ title?: string; description?: string; category?: string; tags?: string[] | string; colorMode?: string | null }>();
+  const body = await c.req.json<{ title?: string; description?: string; category?: string; tags?: string[] | string; colorMode?: string | null; brand?: string }>();
 
   const title = body.title !== undefined ? body.title.trim().slice(0, 200) || row.title : row.title;
   const description = body.description !== undefined ? body.description.slice(0, 4000) : row.description;
@@ -319,6 +341,12 @@ admin.patch("/assets/:id", async (c) => {
       `UPDATE assets SET title=?, description=?, category=?, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?`
     ).bind(title, description, category, row.id),
   ];
+  if (body.brand !== undefined) {
+    // Move the asset to another brand.
+    const brand = await resolveBrandId(c.env, body.brand);
+    if (brand !== body.brand) return c.json({ error: `No brand "${body.brand}"` }, 400);
+    stmts.push(c.env.DB.prepare(`UPDATE assets SET brand=? WHERE id=?`).bind(brand, row.id));
+  }
   if (body.tags !== undefined) {
     stmts.push(c.env.DB.prepare(`DELETE FROM asset_tags WHERE asset_id=?`).bind(row.id));
     stmts.push(...tagInserts(c.env.DB, row.id, normaliseTags(body.tags)));
@@ -388,11 +416,13 @@ const LOGO_TYPES = new Set(["image/svg+xml", "image/png", "image/webp"]);
 const MAX_LOGO_BYTES = 2 * MiB;
 
 admin.put("/brand", async (c) => {
-  const current = await loadBrand(c.env);
+  const id = await brandParam(c);
+  const current = await loadBrand(c.env, id);
   try {
     const next = validateBrand(await c.req.json(), current);
-    await saveBrand(c.env, next);
-    return c.json(await loadBrand(c.env));
+    await saveBrand(c.env, id, next);
+    const saved = await loadBrand(c.env, id);
+    return c.json({ id, ...saved, logoUrl: logoUrl(id, saved) });
   } catch (e) {
     if (e instanceof BrandError) return c.json({ error: e.message }, 400);
     throw e;
@@ -405,21 +435,64 @@ admin.put("/brand/logo", async (c) => {
   const buf = await c.req.arrayBuffer();
   if (buf.byteLength === 0 || buf.byteLength > MAX_LOGO_BYTES) return c.json({ error: "Logo must be under 2 MB" }, 413);
 
-  const brand = await loadBrand(c.env);
+  const id = await brandParam(c);
+  const brand = await loadBrand(c.env, id);
   const version = (brand.logo?.version ?? 0) + 1;
-  const key = `brand/logo-${version}`;
+  const key = `brand/${id}/logo-${version}`;
   await c.env.BUCKET.put(key, buf, { httpMetadata: { contentType: type } });
   if (brand.logo) await c.env.BUCKET.delete(brand.logo.key);
-  await saveBrand(c.env, { ...brand, logo: { key, type, version } });
-  return c.json({ ok: true, logoUrl: `/api/brand/logo?v=${version}` });
+  const next = { ...brand, logo: { key, type, version } };
+  await saveBrand(c.env, id, next);
+  return c.json({ ok: true, logoUrl: logoUrl(id, next) });
 });
 
 admin.delete("/brand/logo", async (c) => {
-  const brand = await loadBrand(c.env);
+  const id = await brandParam(c);
+  const brand = await loadBrand(c.env, id);
   if (brand.logo) await c.env.BUCKET.delete(brand.logo.key);
   // Keep counting versions so cached copies of the old logo are never reused.
-  await saveBrand(c.env, { ...brand, logo: null });
-  return c.json({ ok: true, logoUrl: `/api/brand/logo?v=r${(brand.logo?.version ?? 0) + 1}` });
+  await saveBrand(c.env, id, { ...brand, logo: null });
+  return c.json({ ok: true, logoUrl: `/api/brand/logo?brand=${id}&v=r${(brand.logo?.version ?? 0) + 1}` });
+});
+
+/* ------------------------------------------------------------------ */
+/* Admin: brands (tabs)                                                */
+/* ------------------------------------------------------------------ */
+
+// Add a brand: { name }. It goes at the end of the tabs, with no colours, type or logo yet.
+admin.post("/brands", async (c) => {
+  const { name: raw } = await c.req.json<{ name?: string }>();
+  const name = String(raw ?? "").trim().slice(0, 80);
+  if (!name) return c.json({ error: "Name is required" }, 400);
+  let id = slugify(name) || "brand";
+  for (let n = 2; await c.env.DB.prepare(`SELECT 1 FROM brands WHERE id=?`).bind(id).first(); n++) id = `${slugify(name).slice(0, 44) || "brand"}-${n}`;
+  if (!BRAND_ID.test(id)) return c.json({ error: "Couldn't make an id from that name" }, 400);
+  await c.env.DB.prepare(`INSERT INTO brands (id, position) VALUES (?, (SELECT COALESCE(MAX(position), -1) + 1 FROM brands))`).bind(id).run();
+  await saveBrand(c.env, id, newBrand(name));
+  return c.json({ id, brands: await listBrands(c.env) }, 201);
+});
+
+// Tab order: { order: [id, id, …] }.
+admin.put("/brands/order", async (c) => {
+  const { order } = await c.req.json<{ order?: string[] }>();
+  if (!Array.isArray(order)) return c.json({ error: "order must be a list of brand ids" }, 400);
+  await c.env.DB.batch(order.map((id, i) => c.env.DB.prepare(`UPDATE brands SET position=? WHERE id=?`).bind(i, String(id))));
+  return c.json({ brands: await listBrands(c.env) });
+});
+
+// Remove a brand. Only an empty one (move or delete its assets first), and never the last.
+admin.delete("/brands/:id", async (c) => {
+  const id = c.req.param("id");
+  const brands = await listBrands(c.env);
+  const b = brands.find((x) => x.id === id);
+  if (!b) return c.json({ error: "Not found" }, 404);
+  if (brands.length === 1) return c.json({ error: "The library needs at least one brand" }, 400);
+  const left = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM assets WHERE brand=?`).bind(id).first<{ n: number }>();
+  if (left?.n) return c.json({ error: `${b.name} still has ${left.n} asset${left.n === 1 ? "" : "s"}. Move or delete them first.` }, 409);
+  const brand = await loadBrand(c.env, id);
+  if (brand.logo) await c.env.BUCKET.delete(brand.logo.key);
+  await c.env.DB.batch([c.env.DB.prepare(`DELETE FROM brands WHERE id=?`).bind(id), c.env.DB.prepare(`DELETE FROM settings WHERE key=?`).bind(`brand:${id}`)]);
+  return c.json({ brands: await listBrands(c.env) });
 });
 
 app.route("/api/admin", admin);
@@ -445,6 +518,7 @@ function present(row: AssetRow) {
     id: row.id,
     title: row.title,
     description: row.description,
+    brand: row.brand ?? null,
     category: row.category,
     kind: row.kind,
     fileName: row.file_name,

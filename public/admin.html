@@ -5,19 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>Upload — Spark The Launch Brand Library</title>
-  <link rel="icon" href="/api/brand/logo">
   <link rel="preconnect" href="https://use.typekit.net" crossorigin>
   <!-- Adobe Fonts kit asv0kqd: Industry 400/500/600/700/800. Allowed domains are set in the kit (fonts.adobe.com → Web Projects). -->
   <link rel="stylesheet" href="https://use.typekit.net/asv0kqd.css">
   <link rel="stylesheet" href="/css/theme.css">
-  <link rel="stylesheet" href="/api/brand.css">
+  <script src="/js/brand-boot.js"></script>
   <link rel="stylesheet" href="/css/app.css">
   <script type="module" src="/js/admin.js"></script>
 </head>
 <body>
   <header class="topbar">
     <a class="brandmark" href="/">
-      <img src="/api/brand/logo" alt="" data-brand-logo>
+      <img alt="" data-brand-logo>
       <span><span data-brand-name>Spark The Launch</span> <small>Brand Library</small></span>
     </a>
     <nav class="nav" aria-label="Sections">
@@ -26,6 +25,7 @@
       <a href="/admin.html" aria-current="page">Upload</a>
     </nav>
   </header>
+  <nav class="brand-tabs" id="brand-tabs" aria-label="Brands" hidden></nav>
 
   <main>
     <form class="panel login" id="login" hidden>
@@ -50,7 +50,7 @@
 
       <div id="tab-assets" role="tabpanel" aria-labelledby="tab-btn-assets" class="tabpanel">
       <section class="panel">
-        <h2>Upload assets</h2>
+        <h2>Upload assets <span class="upload-target">to <span data-brand-name></span></span></h2>
         <p>Drop any file type: video, SVG, PNG, PDF, fonts, zips. Big files are sent in chunks, several at a time, and can be cancelled.</p>
         <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Choose files to upload">
           <strong>Drop files here</strong>
@@ -95,7 +95,18 @@
       </section>
       </div>
 
-      <form id="tab-brand" role="tabpanel" aria-labelledby="tab-btn-brand" class="tabpanel" hidden novalidate>
+      <div id="tab-brand" role="tabpanel" aria-labelledby="tab-btn-brand" class="tabpanel" hidden>
+      <section class="panel brands-panel">
+        <h2>Brands</h2>
+        <p>Each brand has its own tab, colours, fonts, logo and assets. The settings below are for the brand whose tab is selected.</p>
+        <ul class="brand-list" id="brand-list"></ul>
+        <form class="brand-add" id="brand-add">
+          <label class="sr-only" for="brand-add-name">New brand name</label>
+          <input class="input" id="brand-add-name" maxlength="80" placeholder="New brand name" autocomplete="off">
+          <button class="btn small" type="submit">Add brand</button>
+        </form>
+      </section>
+      <form id="brand-form" novalidate>
         <section class="panel">
           <h2>Identity</h2>
           <p>The name, logo and words at the top of the library.</p>
@@ -155,6 +166,7 @@
           <button type="submit" class="btn primary" id="b-save" disabled>Save brand</button>
         </div>
       </form>
+      </div>
     </div>
   </main>
 
@@ -163,6 +175,7 @@
       <h2>Edit asset</h2>
       <div class="field"><label for="e-title">Title</label><input class="input" id="e-title" required></div>
       <div class="field"><label for="e-category">Category</label><select class="input" id="e-category"></select></div>
+      <div class="field"><label for="e-brand">Brand</label><select class="input" id="e-brand"></select><small class="hint">Change it to move the asset to another brand's library.</small></div>
       <div class="field">
         <label>Tags</label>
         <div id="e-tags"></div>

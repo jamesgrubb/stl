@@ -1,4 +1,4 @@
-import { $, api, clearAdminToken, esc, fmtBytes, fmtDate, getAdminToken, MODE_LABELS, previewHtml, setAdminToken, toast } from "./common.js";
+import { $, api, brandId, brandReady, clearAdminToken, esc, fmtBytes, fmtDate, getAdminToken, MODE_LABELS, previewHtml, renderBrandTabs, setAdminToken, toast, withBrand } from "./common.js";
 import { hasUnsavedBrandChanges, initBrandEditor, reloadBrand } from "./brand-editor.js";
 import { modelContext, registerAdminTools, unregisterAll } from "./webmcp.js";
 import { epsPreview } from "./eps-preview.js";
@@ -257,6 +257,7 @@ async function uploadOne(item) {
       width: item.dims?.width,
       height: item.dims?.height,
       durationSeconds: item.dims?.duration,
+      brand: brandId(),
     },
   });
   item.assetId = init.id;
@@ -384,8 +385,8 @@ async function borrowFromLibrary(item) {
   if (item.thumbBlob || !BORROWS.includes(extOf(item.file.name))) return;
   const key = pairKey(item.file.name);
   try {
-    const { assets } = await api(`/api/assets?${new URLSearchParams({ q: key.split(" ")[0], kind: "image", limit: "100" })}`);
-    const vectors = await api(`/api/assets?${new URLSearchParams({ q: key.split(" ")[0], format: "svg", limit: "50" })}`);
+    const { assets } = await api(withBrand(`/api/assets?${new URLSearchParams({ q: key.split(" ")[0], kind: "image", limit: "100" })}`));
+    const vectors = await api(withBrand(`/api/assets?${new URLSearchParams({ q: key.split(" ")[0], format: "svg", limit: "50" })}`));
     const twin = [...assets, ...vectors.assets].find((a) => pairKey(a.fileName) === key && (a.thumbUrl || /^(png|jpe?g|webp|svg)$/.test(a.extension)));
     if (!twin) return;
     const res = await fetch(twin.thumbUrl ?? twin.url);
@@ -538,7 +539,7 @@ async function loadManage({ append = false } = {}) {
   const p = new URLSearchParams({ page: managePage, limit: 50, sort: "newest" });
   if (q) p.set("q", q);
   if (manageTags.length) p.set("tag", manageTags.join(","));
-  const data = await api(`/api/assets?${p}`);
+  const data = await api(withBrand(`/api/assets?${p}`));
   manageAssets = append ? [...manageAssets, ...data.assets] : data.assets;
   $("#manage").innerHTML = manageAssets.length
     ? manageAssets
@@ -590,6 +591,7 @@ function openEdit(a) {
   $("#e-category").innerHTML = meta.categories.map((c) => `<option value="${c.id}" ${c.id === a.category ? "selected" : ""}>${esc(c.label)}</option>`).join("");
   editTags.value = a.tags;
   $("#e-mode").value = a.colorMode ?? "";
+  $("#e-brand").innerHTML = brandList.map((b) => `<option value="${esc(b.id)}" ${b.id === a.brand ? "selected" : ""}>${esc(b.name)}</option>`).join("");
   $("#e-preview").hidden = !["eps", "epsf", ...PDF_LIKE].includes(a.extension);
   $("#e-make-preview").textContent = `Make preview from the ${a.extension.toUpperCase()}`;
   $("#e-preview-note").textContent = a.thumbUrl ? "Has a preview." : "No preview yet.";
@@ -630,6 +632,7 @@ $("#edit-dialog").addEventListener("close", async () => {
       body: {
         title: $("#e-title").value,
         category: $("#e-category").value,
+        ...($("#e-brand").value && $("#e-brand").value !== editing.brand ? { brand: $("#e-brand").value } : {}),
         tags: editTags.value,
         description: $("#e-desc").value,
         ...($("#e-mode").value !== (editing.colorMode ?? "") ? { colorMode: $("#e-mode").value } : {}),
@@ -649,7 +652,15 @@ $("#edit-dialog").addEventListener("close", async () => {
 
 async function boot() {
   $("#login").hidden = true;
-  meta = await api("/api/meta"); // load before showing the app: the queue needs categories
+  brandList = (await brandReady).brands;
+  meta = await api(withBrand("/api/meta")); // load before showing the app: the queue needs categories
+  renderBrandTabs({
+    hrefFor: (id) => `/admin.html?brand=${id}${location.hash}`,
+    canLeave: () =>
+      (!running || confirm("Files are still uploading to this brand. Leave and stop them?")) &&
+      (!hasUnsavedBrandChanges() || confirm("You have unsaved brand changes. Leave without saving?")),
+  });
+  renderBrandAdmin();
   $("#app").hidden = false;
   $("#max-size").textContent = fmtBytes(meta.maxUploadBytes);
   $("#default-category").innerHTML += meta.categories.map((c) => `<option value="${c.id}">${esc(c.label)}</option>`).join("");
@@ -686,11 +697,85 @@ async function setupWebMcp() {
   el.title = "AI agents in this browser can read and edit the brand and asset details through WebMCP.";
 }
 
+/* ------------------------------------------------------------------ */
+/* Brands: add, reorder, remove                                        */
+/* ------------------------------------------------------------------ */
+
+let brandList = [];
+
+function renderBrandAdmin() {
+  $("#brand-list").innerHTML = brandList
+    .map(
+      (b, i) => `<li data-id="${esc(b.id)}" ${b.id === brandId() ? `aria-current="true"` : ""}>
+        <img src="${esc(b.logoUrl)}" alt=""><a href="/admin.html?brand=${esc(b.id)}#brand">${esc(b.name)}</a>
+        <small>${b.assets} asset${b.assets === 1 ? "" : "s"}</small>
+        <span class="brand-row-actions">
+          <button type="button" class="btn small" data-brand-move="-1" ${i === 0 ? "disabled" : ""} aria-label="Move ${esc(b.name)} left">←</button>
+          <button type="button" class="btn small" data-brand-move="1" ${i === brandList.length - 1 ? "disabled" : ""} aria-label="Move ${esc(b.name)} right">→</button>
+          <button type="button" class="btn small danger" data-brand-remove ${brandList.length < 2 ? "disabled" : ""} title="${b.assets ? "Move or delete its assets first" : "Remove this brand"}">Remove</button>
+        </span>
+      </li>`
+    )
+    .join("");
+}
+
+async function brandsChanged(brands) {
+  brandList = brands;
+  renderBrandAdmin();
+  // Tabs come from brandReady, which is fixed for this page load: rebuild them from the new list.
+  const nav = $("#brand-tabs");
+  if (nav) {
+    nav.hidden = brands.length < 2;
+    nav.innerHTML = brands
+      .map((b) => `<a href="/admin.html?brand=${esc(b.id)}${location.hash}" data-brand-tab="${esc(b.id)}" ${b.id === brandId() ? `aria-current="page"` : ""} style="--tab-colour:${esc(b.primary)}"><img src="${esc(b.logoUrl)}" alt=""><span>${esc(b.name)}</span><small>${b.assets}</small></a>`)
+      .join("");
+  }
+}
+
+$("#brand-add").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const name = $("#brand-add-name").value.trim();
+  if (!name) return;
+  try {
+    const res = await api("/api/admin/brands", { method: "POST", token, body: { name } });
+    $("#brand-add-name").value = "";
+    await brandsChanged(res.brands);
+    toast(`Added ${name}. Open its tab to add colours, fonts and a logo.`);
+  } catch (err) {
+    toast(err.message);
+  }
+});
+
+$("#brand-list").addEventListener("click", async (e) => {
+  const li = e.target.closest("li[data-id]");
+  const btn = e.target.closest("button");
+  if (!li || !btn) return;
+  const id = li.dataset.id;
+  try {
+    if (btn.dataset.brandMove) {
+      const order = brandList.map((b) => b.id);
+      const i = order.indexOf(id);
+      const j = i + Number(btn.dataset.brandMove);
+      [order[i], order[j]] = [order[j], order[i]];
+      await brandsChanged((await api("/api/admin/brands/order", { method: "PUT", token, body: { order } })).brands);
+    } else if (btn.hasAttribute("data-brand-remove")) {
+      const b = brandList.find((x) => x.id === id);
+      if (!confirm(`Remove ${b.name}? Its colours, fonts and logo are deleted too.`)) return;
+      const res = await api(`/api/admin/brands/${encodeURIComponent(id)}`, { method: "DELETE", token });
+      if (id === brandId()) location.href = "/admin.html#brand"; // the brand being edited is gone
+      else await brandsChanged(res.brands);
+    }
+  } catch (err) {
+    toast(err.message);
+  }
+});
+
 function showTab(name) {
   for (const b of document.querySelectorAll("[data-tab]")) b.setAttribute("aria-selected", b.dataset.tab === name);
   $("#tab-assets").hidden = name !== "assets";
   $("#tab-brand").hidden = name !== "brand";
-  history.replaceState(null, "", name === "brand" ? "#brand" : location.pathname);
+  const brandQ = brandId() ? `?brand=${brandId()}` : "";
+  history.replaceState(null, "", location.pathname + brandQ + (name === "brand" ? "#brand" : ""));
 }
 
 document.querySelector(".tabs").addEventListener("click", (e) => {

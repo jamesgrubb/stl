@@ -30,6 +30,7 @@ export interface AssetRow {
   color_mode?: string | null; // rgb | cmyk | gray | mixed
   ext?: string;
   mode_checked?: number;
+  brand?: string;
   tags?: string | null; // comma-joined, from GROUP_CONCAT
 }
 

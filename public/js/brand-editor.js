@@ -1,6 +1,6 @@
 // Brand tab on the admin page: edit name, theme colours, palette, typography and logo.
 import { parseAse } from "./ase.js";
-import { $, api, applyBrandChrome, cmykToRgb, contrastText, esc, fetchBrand, hexToRgb, parseCmyk, parseRgb, rgbToCmyk, rgbToHex, toast } from "./common.js";
+import { $, api, applyBrandChrome, cmykToRgb, contrastText, esc, fetchBrand, hexToRgb, parseCmyk, parseRgb, rgbToCmyk, rgbToHex, toast, withBrand } from "./common.js";
 
 const THEME_FIELDS = [
   ["primary", "Primary", "Buttons and highlights"],
@@ -31,7 +31,7 @@ export async function initBrandEditor(adminToken) {
 /* ------------------------------------------------------------------ */
 
 function render() {
-  for (const el of document.querySelectorAll("#tab-brand [data-path]")) el.value = get(draft, el.dataset.path) ?? "";
+  for (const el of document.querySelectorAll("#brand-form [data-path]")) el.value = get(draft, el.dataset.path) ?? "";
   $("#b-logo").src = saved.logoUrl;
 
   $("#b-theme").innerHTML = THEME_FIELDS.map(
@@ -145,7 +145,7 @@ function livePreview() {
 /* ------------------------------------------------------------------ */
 
 function wire() {
-  const form = $("#tab-brand");
+  const form = $("#brand-form");
 
   form.addEventListener("input", (e) => {
     const el = e.target;
@@ -235,7 +235,7 @@ function wire() {
     if (!file) return;
     const type = file.type || (file.name.toLowerCase().endsWith(".svg") ? "image/svg+xml" : "");
     try {
-      const res = await api("/api/admin/brand/logo", { method: "PUT", token, body: file, headers: { "Content-Type": type } });
+      const res = await api(withBrand("/api/admin/brand/logo"), { method: "PUT", token, body: file, headers: { "Content-Type": type } });
       saved.logoUrl = res.logoUrl;
       $("#b-logo").src = res.logoUrl;
       applyBrandChrome(saved, "Admin");
@@ -247,7 +247,7 @@ function wire() {
 
   $("#b-logo-reset").addEventListener("click", async () => {
     if (!confirm("Remove the uploaded logo and show the placeholder?")) return;
-    const res = await api("/api/admin/brand/logo", { method: "DELETE", token });
+    const res = await api(withBrand("/api/admin/brand/logo"), { method: "DELETE", token });
     saved.logoUrl = res.logoUrl;
     $("#b-logo").src = res.logoUrl;
     applyBrandChrome(saved, "Admin");
@@ -397,7 +397,7 @@ async function save() {
   try {
     const body = structuredClone(draft);
     body.colours.forEach((c) => (delete c._cmykAuto, delete c._hexFromCmyk));
-    const res = await api("/api/admin/brand", { method: "PUT", token, body });
+    const res = await api(withBrand("/api/admin/brand"), { method: "PUT", token, body });
     saved = { ...res, logoUrl: saved.logoUrl };
     draft = structuredClone(saved);
     draft.colours.forEach((c) => (c._cmykAuto = false));

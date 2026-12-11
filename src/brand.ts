@@ -65,24 +65,90 @@ export const DEFAULT_BRAND: Brand = {
   logo: null,
 };
 
-export async function loadBrand(env: Env): Promise<Brand> {
-  const row = await env.DB.prepare(`SELECT value, updated_at FROM settings WHERE key = 'brand'`).first<{ value: string; updated_at: string }>();
-  if (!row) return DEFAULT_BRAND;
+/* ------------------------------------------------------------------ */
+/* Several brands: a row in `brands` (id, tab order) + settings('brand:<id>') */
+/* ------------------------------------------------------------------ */
+
+export const BRAND_ID = /^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/;
+
+export interface BrandSummary {
+  id: string;
+  name: string;
+  primary: string;
+  secondary: string;
+  logoUrl: string;
+  assets: number;
+}
+
+/** Every brand in tab order, with the bits a tab needs. */
+export async function listBrands(env: Env): Promise<BrandSummary[]> {
+  const { results } = await env.DB.prepare(
+    `SELECT b.id, s.value,
+       (SELECT COUNT(*) FROM assets a WHERE a.brand = b.id AND a.status = 'ready') AS assets
+     FROM brands b LEFT JOIN settings s ON s.key = 'brand:' || b.id
+     ORDER BY b.position, b.created_at`
+  ).all<{ id: string; value: string | null; assets: number }>();
+  return results.map((r) => {
+    const b = parseBrand(r.value);
+    return { id: r.id, name: b.name, primary: b.theme.primary, secondary: b.theme.secondary, logoUrl: logoUrl(r.id, b), assets: r.assets };
+  });
+}
+
+/** The brand id to use: the one asked for if it exists, otherwise the first brand. */
+export async function resolveBrandId(env: Env, wanted?: string | null): Promise<string> {
+  const w = (wanted ?? "").toLowerCase();
+  if (w && BRAND_ID.test(w)) {
+    const hit = await env.DB.prepare(`SELECT id FROM brands WHERE id = ?`).bind(w).first<{ id: string }>();
+    if (hit) return hit.id;
+  }
+  const first = await env.DB.prepare(`SELECT id FROM brands ORDER BY position, created_at LIMIT 1`).first<{ id: string }>();
+  return first?.id ?? "spark-the-launch";
+}
+
+export const logoUrl = (id: string, b: Brand) => `/api/brand/logo?brand=${id}&v=${b.logo?.version ?? 0}`;
+
+function parseBrand(value: string | null | undefined, updatedAt?: string): Brand {
+  if (!value) return DEFAULT_BRAND;
   try {
-    return { ...DEFAULT_BRAND, ...JSON.parse(row.value), updatedAt: row.updated_at };
+    const v = JSON.parse(value);
+    return { ...DEFAULT_BRAND, ...v, theme: { ...DEFAULT_BRAND.theme, ...(v.theme ?? {}) }, updatedAt };
   } catch {
     return DEFAULT_BRAND;
   }
 }
 
-export async function saveBrand(env: Env, brand: Brand): Promise<void> {
+export async function loadBrand(env: Env, id: string): Promise<Brand> {
+  const row = await env.DB.prepare(`SELECT value, updated_at FROM settings WHERE key = ?`)
+    .bind(`brand:${id}`)
+    .first<{ value: string; updated_at: string }>();
+  return parseBrand(row?.value, row?.updated_at);
+}
+
+export async function saveBrand(env: Env, id: string, brand: Brand): Promise<void> {
   const { updatedAt: _, ...stored } = brand;
   await env.DB.prepare(
-    `INSERT INTO settings (key, value, updated_at) VALUES ('brand', ?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))
      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
   )
-    .bind(JSON.stringify(stored))
+    .bind(`brand:${id}`, JSON.stringify(stored))
     .run();
+}
+
+/** A URL-safe id from a brand name: "aHO Let's Go" → "aho-lets-go". */
+export function slugify(name: string): string {
+  return name
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f']/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48)
+    .replace(/-+$/, "");
+}
+
+/** A starter brand: the name in the headline, no colours or type yet, the default theme until it's edited. */
+export function newBrand(name: string): Brand {
+  return { ...DEFAULT_BRAND, name, headline: name, highlight: "", tagline: "", colours: [], typography: [], logo: null };
 }
 
 /* ------------------------------------------------------------------ */
@@ -185,8 +251,16 @@ export function contrastInk(hexColour: string): string {
   return (L + 0.05) / 0.05 >= 1.05 / (L + 0.05) ? "#111111" : "#FFFFFF";
 }
 
-/** Placeholder mark, served until a logo is uploaded on the Brand tab. */
-export const DEFAULT_LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="Logo">
-<defs><linearGradient id="g" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#FF5A1F"/><stop offset="1" stop-color="#FFC23D"/></linearGradient></defs>
-<path fill="url(#g)" d="M16 1.5l3.4 9.2 9.1 3.3-9.1 3.4L16 30.5l-3.4-13.1-9.1-3.4 9.1-3.3z"/>
+/** Placeholder mark until a logo is uploaded: the brand's initials on its primary colour. */
+export function placeholderLogo(b: Brand): string {
+  // "aHO Let's Go" → ALG, "8th International Team Meeting" → ITM, "Rhythm" → Rh
+  const words = b.name.replace(/['’]/g, "").replace(/[^A-Za-z0-9 ]/g, " ").split(/\s+/).filter(Boolean);
+  const main = words.filter((w) => !/^(the|of|and|a|an|for)$/i.test(w) && !/^\d/.test(w));
+  const pick = main.length ? main : words;
+  const text = (pick.length > 1 ? pick.slice(0, 3).map((w) => w[0].toUpperCase()).join("") : (pick[0] ?? "?").slice(0, 2).replace(/^./, (ch) => ch.toUpperCase())) || "?";
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="Logo">
+<defs><linearGradient id="g" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="${b.theme.primary}"/><stop offset="1" stop-color="${b.theme.secondary}"/></linearGradient></defs>
+<rect width="32" height="32" rx="9" fill="url(#g)"/>
+<text x="16" y="21" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="${[16, 16, 13, 10][text.length] ?? 10}" fill="${contrastInk(b.theme.primary)}">${text}</text>
 </svg>`;
+}

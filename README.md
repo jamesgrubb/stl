@@ -220,3 +220,20 @@ deliberately not offered as a tool.
 | `PUT /api/admin/brand` | admin | Save settings (validated) |
 | `PUT /api/admin/brand/logo` | admin | Upload logo (SVG/PNG/WebP, under 2 MB) |
 | `DELETE /api/admin/brand/logo` | admin | Back to the placeholder |
+
+## Several brands
+
+The library holds several brands, each with its own tab under the top bar (Spark The Launch, aHO Let's Go,
+8th International Team Meeting, Rhythm). Each brand has its own name, hero text, theme colours, fonts, logo, palette,
+type styles, swatch downloads and assets; tags are shared.
+
+- The tab you pick is remembered in the browser and shown in the address (`?brand=rhythm`), so links can be shared.
+  Switching keeps you on Assets or Brand basics.
+- Uploads go to the brand whose tab is open on the Upload page ("Upload assets to …"). To move an asset, change
+  *Brand* in its Edit dialog.
+- Upload page → *Brand* tab → *Brands*: add a brand, change the tab order, or remove a brand (only once it has no
+  assets). A new brand starts with no colours or fonts and a placeholder logo made from its initials.
+- API: `GET /api/brands` lists them. `/api/brand`, `/api/brand.css`, `/api/brand/logo`, `/api/brand/swatches.ase`,
+  `/api/meta` and `/api/assets` take `?brand=<id>` (without it, the brand routes use the first brand and
+  `/api/assets` searches every brand). Admin: `POST /api/admin/brands {name}`, `PUT /api/admin/brands/order {order}`,
+  `DELETE /api/admin/brands/:id`; uploads take `brand`, and `PATCH /api/admin/assets/:id {brand}` moves an asset.
