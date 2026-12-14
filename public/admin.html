@@ -190,19 +190,36 @@
     </form>
   </dialog>
 
+  <dialog id="pick-dialog" class="pick-dialog" aria-labelledby="pick-title">
+    <div class="pick-head">
+      <h2 id="pick-title">Choose the assets this layout uses</h2>
+      <button type="button" class="icon-btn" id="pick-close" aria-label="Close">×</button>
+    </div>
+    <div class="pick-tools">
+      <label class="sr-only" for="pick-q">Search</label>
+      <input class="input" id="pick-q" type="search" placeholder="Search titles, files, tags…" autocomplete="off">
+      <label class="sr-only" for="pick-cat">Category</label>
+      <select class="input" id="pick-cat"><option value="">All categories</option></select>
+      <label class="pick-only"><input type="checkbox" id="pick-only"> Selected only</label>
+    </div>
+    <div class="pick-grid" id="pick-grid" role="group" aria-label="Assets"></div>
+    <div class="more"><button type="button" class="btn small" id="pick-more" hidden>Load more</button></div>
+    <div class="pick-foot">
+      <span id="pick-count" role="status"></span>
+      <button type="button" class="btn" id="pick-cancel">Cancel</button>
+      <button type="button" class="btn primary" id="pick-done">Done</button>
+    </div>
+  </dialog>
+
   <dialog id="edit-dialog">
     <form method="dialog" id="edit-form">
       <h2>Edit asset</h2>
       <div class="field"><label for="e-title">Title</label><input class="input" id="e-title" required></div>
       <div class="field"><label for="e-category">Category</label><select class="input" id="e-category"></select></div>
       <div class="field" id="e-uses-field" hidden>
-        <label for="e-uses-q">Assets used in this layout</label>
-        <ol class="uses-list" id="e-uses"></ol>
-        <div class="uses-search">
-          <input class="input" id="e-uses-q" type="search" placeholder="Search this brand's assets to add…" autocomplete="off"
-            role="combobox" aria-expanded="false" aria-controls="e-uses-results">
-          <ul class="uses-results" id="e-uses-results" role="listbox" hidden></ul>
-        </div>
+        <span class="label" id="e-uses-label">Assets used in this layout</span>
+        <ol class="uses-list" id="e-uses" aria-labelledby="e-uses-label"></ol>
+        <div><button type="button" class="btn small" id="e-uses-choose">Choose assets…</button></div>
         <small class="hint">The library shows these on the layout's page, and links each asset back to the layouts that use it.</small>
       </div>
       <div class="field">

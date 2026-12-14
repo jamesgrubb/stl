@@ -744,11 +744,11 @@ function openEdit(a) {
 
 /* Layouts: the assets this one uses */
 let editUses = null; // [asset] while the dialog is open; null until loaded
-let usesTimer;
-const usesFound = new Map(); // search results by id
 function renderUses() {
   const isLayout = $("#e-category").value === "layouts";
   $("#e-uses-field").hidden = !isLayout && !editUses?.length;
+  $("#e-uses-choose").textContent = editUses?.length ? "Add or remove assets…" : "Choose assets…";
+  $("#e-uses-choose").disabled = editUses === null;
   $("#e-uses").innerHTML =
     editUses === null
       ? `<li class="hint">Loading…</li>`
@@ -758,7 +758,7 @@ function renderUses() {
               <button type="button" class="icon-btn" data-uses-move="-1" ${i ? "" : "disabled"} aria-label="Move ${esc(x.title)} up">↑</button>
               <button type="button" class="icon-btn danger" data-uses-remove aria-label="Remove ${esc(x.title)}">×</button></li>`
           )
-          .join("") || `<li class="hint">None yet. Search below to add the logos, patterns, photos and fonts it's built from.</li>`;
+          .join("") || `<li class="hint">None yet. Choose the logos, patterns, photos and fonts it's built from.</li>`;
 }
 $("#e-category").addEventListener("change", renderUses);
 $("#e-uses").addEventListener("click", (e) => {
@@ -770,42 +770,90 @@ $("#e-uses").addEventListener("click", (e) => {
   else if (b.dataset.usesMove && i > 0) [editUses[i - 1], editUses[i]] = [editUses[i], editUses[i - 1]];
   renderUses();
 });
-async function searchUses() {
-  const q = $("#e-uses-q").value.trim();
-  const box = $("#e-uses-results");
-  if (!q) return ((box.hidden = true), $("#e-uses-q").setAttribute("aria-expanded", "false"));
-  const { assets } = await api(withBrand(`/api/assets?${new URLSearchParams({ q, limit: "12", sort: "name" })}`));
-  const taken = new Set([editing?.id, ...(editUses ?? []).map((x) => x.id)]);
-  const found = assets.filter((x) => !taken.has(x.id));
-  found.forEach((x) => usesFound.set(x.id, x));
-  box.innerHTML = found.length
-    ? found.map((x) => `<li role="option" data-add="${esc(x.id)}">${previewHtml(x, { bg: "checker" })}<span>${esc(x.title)} <small>${esc(x.extension.toUpperCase())}</small></span></li>`).join("")
-    : `<li class="hint">Nothing else matches “${esc(q)}”</li>`;
-  box.hidden = false;
-  $("#e-uses-q").setAttribute("aria-expanded", "true");
-}
-$("#e-uses-q").addEventListener("input", () => {
-  clearTimeout(usesTimer);
-  usesTimer = setTimeout(() => searchUses().catch((e) => toast(e.message)), 200);
+
+/* The picker: a grid of this brand's assets to tick */
+const pick = { selected: new Map(), results: [], page: 1, pages: 1, seq: 0 };
+let pickTimer;
+
+$("#e-uses-choose").addEventListener("click", () => {
+  pick.selected = new Map((editUses ?? []).map((x) => [x.id, x])); // keeps the current order
+  $("#pick-q").value = "";
+  $("#pick-only").checked = false;
+  $("#pick-cat").innerHTML =
+    `<option value="">All categories</option>` + meta.categories.filter((c) => c.id !== "layouts").map((c) => `<option value="${c.id}">${esc(c.label)}</option>`).join("");
+  $("#pick-dialog").showModal();
+  loadPick();
+  $("#pick-q").focus();
 });
-$("#e-uses-q").addEventListener("keydown", (e) => {
-  if (e.key === "Enter") {
-    e.preventDefault(); // pick the first result rather than submit the dialog
-    $("#e-uses-results [data-add]")?.click();
-  } else if (e.key === "Escape" && !$("#e-uses-results").hidden) {
-    e.preventDefault();
-    e.stopPropagation();
-    $("#e-uses-results").hidden = true;
+
+async function loadPick({ append = false } = {}) {
+  const seq = ++pick.seq;
+  if (!append) pick.page = 1;
+  const grid = $("#pick-grid");
+  if ($("#pick-only").checked) {
+    pick.results = [...pick.selected.values()];
+    pick.pages = 1;
+  } else {
+    const p = new URLSearchParams({ limit: "60", page: String(pick.page), sort: "name" });
+    const q = $("#pick-q").value.trim();
+    if (q) p.set("q", q);
+    if ($("#pick-cat").value) p.set("category", $("#pick-cat").value);
+    if (!append) grid.setAttribute("aria-busy", "true");
+    const data = await api(withBrand(`/api/assets?${p}`));
+    if (seq !== pick.seq) return;
+    const found = data.assets.filter((x) => x.id !== editing?.id);
+    pick.results = append ? [...pick.results, ...found] : found;
+    pick.pages = data.pages;
   }
+  grid.removeAttribute("aria-busy");
+  grid.innerHTML = pick.results.length
+    ? pick.results
+        .map(
+          (x) => `<button type="button" class="pick-tile" data-pick="${esc(x.id)}" aria-pressed="${pick.selected.has(x.id)}" title="${esc(x.title)}">
+            ${previewHtml(x, { bg: x.useOn === "dark" ? "dark" : "checker" })}<span class="pick-check" aria-hidden="true">✓</span>
+            <span class="pick-name">${esc(x.title)}</span><small>${esc(x.extension.toUpperCase())}${x.category ? ` · ${esc(meta.categories.find((c) => c.id === x.category)?.label ?? x.category)}` : ""}</small></button>`
+        )
+        .join("")
+    : `<p class="hint pick-empty">${$("#pick-only").checked ? "Nothing selected yet." : "No assets match. Upload them to this brand first, or try another search."}</p>`;
+  $("#pick-more").hidden = pick.page >= pick.pages;
+  updatePickCount();
+}
+
+function updatePickCount() {
+  const n = pick.selected.size;
+  $("#pick-count").textContent = n ? `${n} selected` : "Nothing selected";
+  $("#pick-done").textContent = n ? `Use ${n} asset${n === 1 ? "" : "s"}` : "Use none";
+}
+
+$("#pick-grid").addEventListener("click", (e) => {
+  const t = e.target.closest("[data-pick]");
+  if (!t) return;
+  const x = pick.results.find((r) => r.id === t.dataset.pick);
+  if (pick.selected.has(x.id)) pick.selected.delete(x.id);
+  else pick.selected.set(x.id, x);
+  t.setAttribute("aria-pressed", String(pick.selected.has(x.id)));
+  updatePickCount();
 });
-$("#e-uses-results").addEventListener("click", (e) => {
-  const li = e.target.closest("[data-add]");
-  if (!li || !editUses) return;
-  editUses.push(usesFound.get(li.dataset.add));
+$("#pick-q").addEventListener("input", () => {
+  clearTimeout(pickTimer);
+  pickTimer = setTimeout(() => loadPick().catch((err) => toast(err.message)), 200);
+});
+$("#pick-q").addEventListener("keydown", (e) => e.key === "Enter" && e.preventDefault());
+$("#pick-cat").addEventListener("change", () => loadPick().catch((err) => toast(err.message)));
+$("#pick-only").addEventListener("change", () => loadPick().catch((err) => toast(err.message)));
+$("#pick-more").addEventListener("click", () => {
+  pick.page++;
+  loadPick({ append: true }).catch((err) => toast(err.message));
+});
+const closePick = () => $("#pick-dialog").close();
+$("#pick-close").addEventListener("click", closePick);
+$("#pick-cancel").addEventListener("click", closePick);
+$("#pick-dialog").addEventListener("cancel", (e) => e.stopPropagation()); // Escape closes the picker, not the edit dialog
+$("#pick-done").addEventListener("click", () => {
+  editUses = [...pick.selected.values()];
   renderUses();
-  $("#e-uses-q").value = "";
-  $("#e-uses-results").hidden = true;
-  $("#e-uses-q").focus();
+  closePick();
+  $("#e-uses-choose").focus();
 });
 
 // Build a thumbnail from the preview inside an EPS that is already uploaded (reads only the parts it needs).

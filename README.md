@@ -275,8 +275,9 @@ built from.
 
 1. Upload the example (PNG, JPG, PDF…). Names with *layout*, *mockup* or *example* go to the **Layouts** category
    automatically; otherwise pick it in the queue or in Edit.
-2. *Manage assets* → *Edit*: with the category set to Layouts, **Assets used in this layout** appears. Search this
-   brand's assets, press Enter or click to add, ↑ to reorder, × to remove, then Save.
+2. *Manage assets* → *Edit*: with the category set to Layouts, **Assets used in this layout** appears. **Choose
+   assets…** opens a picker with this brand's assets as thumbnails: search, filter by category, tick as many as you
+   like (*Selected only* shows your picks), then **Use N assets**. Back in Edit, ↑ reorders and × removes; Save.
 3. In the library the layout's page lists **Uses these assets** (thumbnails, each opens that asset), and every one of
    those assets lists **Used in these layouts**. Layout cards say "uses N".
 

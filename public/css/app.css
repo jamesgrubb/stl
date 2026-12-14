@@ -198,7 +198,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 /* ---------- Forms (admin) ---------- */
 .field { display: grid; gap: 6px; }
-.field label { font-size: 13px; color: var(--text-muted); font-weight: 500; }
+.field label, .field .label { font-size: 13px; color: var(--text-muted); font-weight: 500; }
 .input, textarea.input, select.input {
   width: 100%; padding: 9px 12px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-sm);
 }
@@ -530,3 +530,29 @@ body.has-admin-bar main { padding-bottom: 88px; }
 .btn.danger-solid { background: var(--danger); border-color: var(--danger); color: #fff; }
 .btn.danger-solid:disabled { opacity: .4; cursor: not-allowed; }
 .filter:disabled { opacity: .4; cursor: default; }
+
+/* Layout asset picker (opens over the edit dialog) */
+.pick-dialog { width: min(980px, 96vw); max-height: 92vh; padding: 0; display: none; }
+.pick-dialog[open] { display: flex; flex-direction: column; }
+.pick-head { display: flex; align-items: center; gap: 12px; padding: 18px 20px 10px; }
+.pick-head h2 { flex: 1; }
+.pick-tools { display: flex; gap: 8px; padding: 0 20px 12px; flex-wrap: wrap; align-items: center; border-bottom: 1px solid var(--line); }
+.pick-tools #pick-q { flex: 1 1 260px; }
+.pick-tools #pick-cat { flex: 0 1 200px; }
+.pick-only { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-muted); white-space: nowrap; }
+.pick-grid { flex: 1; overflow: auto; padding: 16px 20px; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; align-content: start; min-height: 240px; }
+.pick-grid[aria-busy="true"] { opacity: .5; }
+.pick-empty { grid-column: 1 / -1; text-align: center; padding: 40px 0; }
+.pick-tile { position: relative; display: grid; gap: 4px; text-align: left; padding: 6px; border: 2px solid transparent; border-radius: var(--radius); background: var(--surface-2); color: var(--text); cursor: pointer; font: inherit; }
+.pick-tile:hover { border-color: var(--line-strong, var(--surface-3)); }
+.pick-tile[aria-pressed="true"] { border-color: var(--brand-primary); background: color-mix(in srgb, var(--brand-primary) 12%, var(--surface-2)); }
+.pick-tile .preview { aspect-ratio: 1; border-radius: var(--radius-sm); }
+.pick-tile .preview img { padding: 10%; }
+.pick-name { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick-tile small { font-size: 11px; color: var(--text-faint); }
+.pick-check { position: absolute; top: 12px; right: 12px; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 800;
+  background: rgb(0 0 0 / .45); color: transparent; box-shadow: inset 0 0 0 2px rgb(255 255 255 / .7); }
+.pick-tile[aria-pressed="true"] .pick-check { background: var(--brand-primary); color: var(--brand-primary-ink); box-shadow: none; }
+.pick-dialog .more { margin: 0 0 8px; }
+.pick-foot { display: flex; align-items: center; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--line); }
+.pick-foot #pick-count { flex: 1; color: var(--text-muted); font-size: 14px; }
