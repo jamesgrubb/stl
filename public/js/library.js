@@ -323,39 +323,68 @@ async function renderHeroLogo(brand) {
   const { assets } = await api(`/api/assets?brand=${encodeURIComponent(id)}&category=logos&limit=100&sort=oldest`);
   const showable = assets.filter((a) => a.thumbUrl || isInlineImage(a));
   const pageOn = isDarkColour(brand.theme?.ink) ? "dark" : "light";
-  const score = (a) => (a.tags.includes("primary") ? 100 : 0) + (a.useOn === pageOn ? 10 : a.useOn === "any" ? 5 : 0) + (a.kind === "vector" ? 1 : 0);
-  const pick = showable.sort((x, y) => score(y) - score(x))[0];
-  $(".hero").classList.toggle("has-logo", !!pick);
-  if (!pick) {
+  const score = (a) => (a.useOn === pageOn ? 10 : a.useOn === "any" ? 5 : 0) + (a.kind === "vector" ? 1 : 0);
+  const best = (list) => [...list].sort((x, y) => score(y) - score(x))[0];
+
+  // Every logo tagged "primary" (one per design: on-dark and on-light versions count as one, and the one
+  // that suits the page wins), else the single logo that suits the page best.
+  const primaries = showable.filter((a) => a.tags.includes("primary"));
+  let picks;
+  if (primaries.length) {
+    const groups = new Map();
+    for (const a of primaries) {
+      const k = versionStem(a.fileName).replace(/on(dark|light)|white|richblack|black|reverse|positive|negative/g, "");
+      groups.set(k, [...(groups.get(k) ?? []), a]);
+    }
+    picks = [...groups.values()].map(best).slice(0, 3);
+  } else picks = showable.length ? [best(showable)] : [];
+
+  $(".hero").classList.toggle("has-logo", picks.length === 1);
+  $(".hero").classList.toggle("has-logos", picks.length > 1);
+  if (!picks.length) {
     box.hidden = true;
     box.innerHTML = "";
     return;
   }
-  const stem = versionStem(pick.fileName);
   const order = ["svg", "ai", "eps", "pdf", "png", "jpg", "jpeg", "webp"];
   const rank = (e) => (order.includes(e) ? order.indexOf(e) : 99);
-  const versions = assets
-    .filter((a) => versionStem(a.fileName) === stem)
-    .sort((x, y) => rank(x.extension) - rank(y.extension) || x.sizeBytes - y.sizeBytes);
-  const src = pick.kind === "vector" && isInlineImage(pick) ? pick.url : pick.thumbUrl || pick.url;
-  const bg = pick.useOn === "dark" ? "dark" : pick.useOn === "light" ? "light" : "plain";
-  box.innerHTML = `
-    <a class="hero-logo-art ${bg}" href="/?asset=${encodeURIComponent(pick.id)}" data-open-asset="${esc(pick.id)}" title="${esc(pick.title)}">
-      <img src="${esc(src)}" alt="${esc(brand.name)} logo">
-    </a>
-    <figcaption>
-      <span class="hero-logo-label">${pick.tags.includes("primary") ? "Primary logo" : "Logo"}${
-        pick.useOn === "dark" ? " · dark backgrounds" : pick.useOn === "light" ? " · light backgrounds" : ""
-      }</span>
-      <span class="hero-logo-downloads">${versions
-        .map(
-          (v) =>
-            `<a class="btn small" href="${esc(v.downloadUrl)}" download title="${esc(v.fileName)} · ${fmtBytes(v.sizeBytes)}">${icon("download")} ${esc(
-              v.extension.toUpperCase()
-            )}</a>`
-        )
-        .join("")}</span>
-    </figcaption>`;
+  const shape = (a) => (/landscape|horizontal|wide/i.test(a.fileName) ? "Landscape" : /portrait|stack|vertical/i.test(a.fileName) ? "Portrait" : "");
+  const named = picks.map(shape);
+  box.innerHTML = picks
+    .map((pick, i) => {
+      const stem = versionStem(pick.fileName);
+      const versions = assets
+        .filter((a) => versionStem(a.fileName) === stem)
+        .sort((x, y) => rank(x.extension) - rank(y.extension) || x.sizeBytes - y.sizeBytes);
+      const src = pick.kind === "vector" && isInlineImage(pick) ? pick.url : pick.thumbUrl || pick.url;
+      const bg = pick.useOn === "dark" ? "dark" : pick.useOn === "light" ? "light" : "any";
+      // Unnamed shape beside a named landscape one: it's the portrait (stacked) logo.
+      const label = named[i] || (picks.length > 1 && named.includes("Landscape") ? "Portrait" : "");
+      const title = pick.tags.includes("primary") ? (label ? `Primary logo · ${label}` : "Primary logo") : "Logo";
+      return `<div class="hero-logo-item">
+        <a class="hero-logo-art ${bg}" href="/?asset=${encodeURIComponent(pick.id)}" data-open-asset="${esc(pick.id)}" title="${esc(pick.title)}">
+          <img src="${esc(src)}" alt="${esc(brand.name)} ${esc(label.toLowerCase() || "logo")}${label ? " logo" : ""}">
+        </a>
+        <figcaption>
+          <span class="hero-logo-label">${esc(title)}${pick.useOn === "dark" ? " · dark backgrounds" : pick.useOn === "light" ? " · light backgrounds" : ""}</span>
+          <span class="hero-logo-downloads">${versions
+            .map(
+              (v) =>
+                `<a class="btn small" href="${esc(v.downloadUrl)}" download title="${esc(v.fileName)} · ${fmtBytes(v.sizeBytes)}">${icon("download")} ${esc(
+                  v.extension.toUpperCase()
+                )}</a>`
+            )
+            .join("")}</span>
+        </figcaption>
+      </div>`;
+    })
+    .join("");
+  // Side by side at one height: each panel's width follows its logo's shape.
+  box.querySelectorAll(".hero-logo-item").forEach((item) => {
+    const img = item.querySelector("img");
+    const fit = () => img.naturalWidth && (item.style.flexGrow = String(Math.min(4, Math.max(0.8, img.naturalWidth / img.naturalHeight))));
+    img.complete ? fit() : img.addEventListener("load", fit, { once: true });
+  });
   box.hidden = false;
 }
 

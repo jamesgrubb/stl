@@ -50,7 +50,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .hero.has-logo .hero-top { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); margin-bottom: 28px; }
 .hero.has-logo h1 { font-size: clamp(32px, 4.4vw, 56px); }
 .hero.has-logo .hero-text p { margin-bottom: 0; }
-.hero-logo { margin: 0; display: grid; gap: 10px; }
+.hero-logo { margin: 0; display: flex; gap: 16px; }
+.hero-logo-item { flex: 1 1 0; min-width: 0; display: grid; gap: 10px; align-content: start; }
 .hero-logo-art {
   position: relative; display: block; border-radius: var(--radius); border: 1px solid var(--line);
   aspect-ratio: 16 / 9; overflow: hidden; background: var(--surface);
@@ -58,11 +59,19 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .hero-logo-art.dark { background: var(--preview-dark); }
 .hero-logo-art.light { background: var(--preview-light); }
 /* The art always fits inside the panel, with room around it, whatever its shape. */
-.hero-logo-art img { position: absolute; inset: clamp(20px, 9%, 56px); width: calc(100% - 2 * clamp(20px, 9%, 56px)); height: calc(100% - 2 * clamp(20px, 9%, 56px)); object-fit: contain; }
+.hero-logo-art img { position: absolute; inset: clamp(18px, 9%, 48px); width: calc(100% - 2 * clamp(18px, 9%, 48px)); height: calc(100% - 2 * clamp(18px, 9%, 48px)); object-fit: contain; }
 .hero-logo-art:hover { border-color: var(--text-muted); }
 .hero-logo figcaption { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
 .hero-logo-label { color: var(--text-muted); font-size: 13px; }
 .hero-logo-downloads { display: flex; flex-wrap: wrap; gap: 6px; }
+/* Several primary logos: headline above, the logos in a row across the page at one height. */
+.hero.has-logos .hero-top { margin-bottom: 28px; gap: 24px; }
+.hero.has-logos .hero-text p { margin-bottom: 0; }
+.hero.has-logos .hero-logo-art { aspect-ratio: auto; height: clamp(160px, 22vw, 300px); }
+@media (max-width: 760px) {
+  .hero-logo { flex-direction: column; }
+  .hero.has-logos .hero-logo-art { height: auto; aspect-ratio: 16 / 9; }
+}
 @media (max-width: 760px) {
   .hero.has-logo .hero-top { grid-template-columns: 1fr; }
   .hero-logo { order: -1; }

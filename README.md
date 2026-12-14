@@ -303,5 +303,6 @@ Stored in `asset_links` (migration 0007). `GET /api/assets/:id` returns `uses` a
 Each brand tab shows its logo large beside the headline, on the background it's made for, with a download button for every version of it (.ai, .eps, @4x.png…).
 
 - **Choose it** by tagging a logo `primary` (Logos category). Without a tag, the library picks the logo that suits the page background best.
+- **Several shapes:** tag each shape `primary` (e.g. landscape and portrait) and they sit side by side at one height, up to three. Tag both the on-dark and on-light versions of a shape: the one that suits the page is shown. A file named with "landscape" or "portrait" gets that label.
 - Clicking the logo opens its details.
 - Brands with no logos yet show the headline on its own.
