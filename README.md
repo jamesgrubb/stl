@@ -268,6 +268,20 @@ filter on, the button reads **Delete these N** and deletes only the matches. A r
 Delete button only works once you type `DELETE`. Files are removed from storage, with their tags and layout links;
 other brands are never touched. API: `POST /api/admin/assets/delete {ids: [...]}` (up to 200 per call).
 
+## Duplicate uploads
+
+Each file dropped on the Upload page is fingerprinted in the browser (SHA-256 of the whole file up to 128 MB;
+above that, of its size plus 8 MB from the start, middle and end, so huge videos stay quick) and checked against
+every brand before anything is sent.
+
+- A match is marked **Duplicate · won't be uploaded**, with links to the copies already in the library and which
+  brand they're in. **Upload anyway** queues it again; **Remove** drops it (or *Remove N duplicates* for all).
+- The same file dropped twice in one go: the second copy is the duplicate.
+- Assets uploaded before this existed are fingerprinted by the hourly job (20 per run). Until then the same file name
+  and size counts as *possibly* already in the library.
+- Stored in `assets.content_hash` (migration 0008); `src/fingerprint.ts` and `public/js/fingerprint.js` must agree.
+  API: `POST /api/admin/assets/duplicates {files: [{key, hash, name, size}]}`; uploads take `hash`.
+
 ## Layouts
 
 A layout is an example of the brand in use (a social post, the plenary screen, a poster) together with the assets it's

@@ -558,3 +558,12 @@ body.has-admin-bar main { padding-bottom: 88px; }
 .pick-foot #pick-count { flex: 1; color: var(--text-muted); font-size: 14px; }
 .pick-tile .pick-brand { color: var(--text-muted); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pick-tools #pick-brand { flex: 0 1 220px; }
+
+/* Upload queue: duplicate warning */
+.qitem .dupe { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; padding: 8px 10px; border-radius: var(--radius-sm); font-size: 13px;
+  background: color-mix(in srgb, #e0a24a 14%, var(--surface-2)); border: 1px solid color-mix(in srgb, #e0a24a 50%, transparent); }
+.qitem .dupe > span { flex: 1 1 260px; }
+.qitem .dupe a { color: var(--text); font-weight: 600; }
+.qitem .dupe small { color: var(--text-muted); }
+.qitem .dupe.checking { background: none; border-color: transparent; padding: 0; color: var(--text-faint); }
+.qitem .dupe.kept { background: none; border-style: dashed; color: var(--text-muted); }

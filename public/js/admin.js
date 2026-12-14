@@ -1,4 +1,5 @@
 import { $, api, brandId, brandReady, clearAdminToken, esc, fmtBytes, fmtDate, getAdminToken, MODE_LABELS, previewHtml, renderBrandTabs, setAdminToken, toast, guessUseOn, USE_ON, USE_ON_SHORT, useOnFromImage, withBrand } from "./common.js";
+import { fingerprint } from "./fingerprint.js";
 import { hasUnsavedBrandChanges, initBrandEditor, reloadBrand } from "./brand-editor.js";
 import { modelContext, registerAdminTools, unregisterAll } from "./webmcp.js";
 import { epsPreview } from "./eps-preview.js";
@@ -98,6 +99,7 @@ function addFiles(list) {
   // Files with no picture of their own (e.g. an .ai saved without PDF compatibility) borrow one from a
   // same-named image in this batch: logo_CMYK.ai + logo_RGB.png.
   Promise.all(probes).then(() => queue.forEach((i) => i.status === "queued" && borrowFromBatch(i)));
+  checkDuplicates(queue.filter((i) => i.status === "queued" && !i.checked));
 }
 
 function titleFromName(n) {
@@ -109,6 +111,9 @@ function renderQueue() {
   $("#queue").innerHTML = queue.map((i) => `<div class="qitem" id="q-${i.id}"></div>`).join("");
   queue.forEach(renderItem);
   $("#queue-actions").hidden = queue.length === 0;
+  const dupes = queue.filter((i) => i.status === "duplicate").length;
+  $("#remove-dupes").hidden = dupes < 2;
+  $("#remove-dupes").textContent = `Remove ${dupes} duplicates`;
   $("#start").disabled = running || !queue.some((i) => i.status === "queued" || i.status === "error");
 }
 
@@ -136,6 +141,7 @@ function renderItem(item) {
         <div class="q-tags" aria-label="Tags"></div>
         ${useOnControl(item, editable)}
       </div>
+      ${dupeHtml(item)}
       <div class="status">
         <span>${esc(item.file.name)} · ${fmtBytes(item.file.size)}${item.dims?.width ? ` · ${item.dims.width}×${item.dims.height}` : ""}</span>
         <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(item.progress * 100)}"><div style="width:${item.progress * 100}%"></div></div>
@@ -187,6 +193,7 @@ function statusText(i) {
   }
   if (i.status === "error") return i.error || "Failed";
   if (i.status === "cancelled") return "Cancelled";
+  if (i.status === "duplicate") return "Duplicate · won't be uploaded";
   return i.note ? `Ready · ${i.note}` : "Ready";
 }
 
@@ -209,6 +216,11 @@ $("#queue").addEventListener("input", (e) => {
 $("#queue").addEventListener("click", async (e) => {
   const b = e.target.closest("button");
   if (!b) return;
+  if (b.dataset.keepDupe) {
+    const item = queue.find((i) => i.id === b.dataset.keepDupe);
+    if (item) (item.status = "queued"), (item.keptDupe = true), renderItem(item), renderQueue();
+    return;
+  }
   if (b.dataset.useOn) {
     const item = queue.find((i) => `q-${i.id}` === b.closest(".qitem").id);
     if (!item) return;
@@ -237,6 +249,10 @@ $("#clear-done").addEventListener("click", () => {
 });
 
 $("#start").addEventListener("click", runQueue);
+$("#remove-dupes").addEventListener("click", () => {
+  for (let i = queue.length - 1; i >= 0; i--) if (queue[i].status === "duplicate") (queue[i].picker?.destroy(), queue.splice(i, 1));
+  renderQueue();
+});
 
 window.addEventListener("beforeunload", (e) => {
   if (running) e.preventDefault();
@@ -246,10 +262,80 @@ window.addEventListener("beforeunload", (e) => {
 /* Upload                                                              */
 /* ------------------------------------------------------------------ */
 
+/* ------------------------------------------------------------------ */
+/* Duplicates: fingerprint each file and look for it in the library    */
+/* ------------------------------------------------------------------ */
+
+function checkDuplicates(items) {
+  if (!items.length) return;
+  const run = (async () => {
+    // One at a time: a full fingerprint reads the file into memory.
+    for (const item of items) {
+      item.checking = true;
+      renderItem(item);
+      try {
+        item.hash = await fingerprint(item.file);
+      } catch {
+        item.hash = null; // unreadable: fall back to name + size on the server
+      }
+    }
+    let matches = {};
+    try {
+      matches = (
+        await api("/api/admin/assets/duplicates", {
+          method: "POST",
+          token,
+          body: { files: items.map((i) => ({ key: i.id, hash: i.hash, name: i.file.name, size: i.file.size })) },
+        })
+      ).matches;
+    } catch (err) {
+      toast(`Couldn't check for duplicates: ${err.message}`);
+    }
+    for (const item of items) {
+      item.checking = false;
+      item.dupes = matches[item.id] ?? [];
+      // The same file twice in this queue: the later copy is the duplicate.
+      // Only copies still to be uploaded count (uploaded ones show up as library matches); library matches win.
+      const twin =
+        !item.dupes.length &&
+        item.hash &&
+        queue.find((o) => o !== item && o.hash === item.hash && queue.indexOf(o) < queue.indexOf(item) && ["queued", "uploading", "error"].includes(o.status));
+      item.twin = twin ? twin.file.name : null;
+      if ((item.dupes.length || item.twin) && item.status === "queued") item.status = "duplicate";
+      renderItem(item);
+    }
+    renderQueue();
+  })();
+  items.forEach((i) => (i.checked = run));
+}
+
+function dupeHtml(item) {
+  if (item.checking) return `<div class="dupe checking">Checking for duplicates…</div>`;
+  if (item.status !== "duplicate" && !item.keptDupe) return "";
+  const certain = item.twin || item.dupes?.some((d) => d.match === "same file");
+  const where = item.twin
+    ? `the same file as <strong>${esc(item.twin)}</strong> in this upload`
+    : item.dupes
+        .slice(0, 3)
+        .map(
+          (d) =>
+            `<a href="/?brand=${esc(d.brand)}&asset=${esc(d.id)}" target="_blank" rel="noopener">${esc(d.title)}</a> <small>(${esc(brandList.find((b) => b.id === d.brand)?.name ?? d.brand)}${
+              d.match === "same file" ? "" : ", same name and size"
+            })</small>`
+        )
+        .join(", ");
+  if (item.keptDupe) return `<div class="dupe kept">Uploading anyway: ${certain ? "identical to" : "looks like"} ${where}</div>`;
+  return `<div class="dupe" role="alert"><span>${certain ? "Already in the library" : "Possibly already in the library"}: ${where}</span>
+    <button type="button" class="btn small" data-keep-dupe="${item.id}">Upload anyway</button>
+    <button type="button" class="btn small danger" data-remove="${item.id}">Remove</button></div>`;
+}
+
 async function runQueue() {
   if (running) return;
   running = true;
   renderQueue();
+  // Don't start before the duplicate check has had its say.
+  await Promise.all(queue.map((i) => i.checked).filter(Boolean));
   for (const item of queue) {
     if (item.status !== "queued" && item.status !== "error") continue;
     try {
@@ -294,6 +380,7 @@ async function uploadOne(item) {
       durationSeconds: item.dims?.duration,
       brand: brandId(),
       useOn: item.useOn || null,
+      hash: item.hash || undefined,
     },
   });
   item.assetId = init.id;

@@ -3,6 +3,7 @@ import { brandAse, type AseModel } from "./ase";
 import { requireAdmin } from "./auth";
 import { COLOUR_MODES, detectColourMode, HEAD_BYTES, TAIL_BYTES, wantsTail, type ColourMode } from "./colour-mode";
 import { BRAND_ID, brandCss, BrandError, listBrands, loadBrand, logoUrl, newBrand, placeholderLogo, resolveBrandId, saveBrand, slugify, validateBrand } from "./brand";
+import { FINGERPRINT, fingerprintObject } from "./fingerprint";
 import { extOf, guessUseOn, kindFor, normaliseMime, safeFileName, USE_ON, type UseOn } from "./kinds";
 import { CATEGORIES, CATEGORY_IDS, type AppEnv, type AssetRow, type Env } from "./types";
 
@@ -222,6 +223,7 @@ admin.post("/uploads", async (c) => {
     durationSeconds?: number;
     brand?: string;
     useOn?: string | null;
+    hash?: string;
   }>();
 
   const brand = await resolveBrandId(c.env, body.brand);
@@ -248,8 +250,8 @@ admin.post("/uploads", async (c) => {
   await c.env.DB.batch([
     c.env.DB.prepare(
       `INSERT INTO assets (id, title, description, category, kind, file_key, file_name, mime_type,
-         size_bytes, width, height, duration_seconds, status, upload_id, ext, brand, use_on)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'uploading', ?, ?, ?, ?)`
+         size_bytes, width, height, duration_seconds, status, upload_id, ext, brand, use_on, content_hash)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'uploading', ?, ?, ?, ?, ?)`
     ).bind(
       id,
       (body.title?.trim() || titleFromFileName(fileName)).slice(0, 200),
@@ -266,7 +268,8 @@ admin.post("/uploads", async (c) => {
       mpu.uploadId,
       extOf(fileName).slice(0, 12),
       brand,
-      body.useOn === undefined ? guessUseOn(fileName) : useOnOrNull(body.useOn)
+      body.useOn === undefined ? guessUseOn(fileName) : useOnOrNull(body.useOn),
+      typeof body.hash === "string" && FINGERPRINT.test(body.hash) ? body.hash : null
     ),
     ...tagInserts(c.env.DB, id, tags),
   ]);
@@ -427,6 +430,28 @@ admin.delete("/assets/:id", async (c) => {
     await deleteRow(c.env, row.id);
   }
   return c.json({ ok: true });
+});
+
+// Which of these files are already in the library (any brand)?
+// { files: [{ key, hash?, name, size }] } → { matches: { key: [{ ...asset, match: "same file" | "same name and size" }] } }
+// A fingerprint match is certain. For assets not fingerprinted yet, the same file name and size counts as a likely match.
+admin.post("/assets/duplicates", async (c) => {
+  const { files } = await c.req.json<{ files?: { key: string; hash?: string; name: string; size: number }[] }>();
+  if (!Array.isArray(files) || files.length > 200) return c.json({ error: "files must be a list of up to 200" }, 400);
+  const db = c.env.DB;
+  const sel = `SELECT a.*, (SELECT GROUP_CONCAT(tag, ',') FROM asset_tags t WHERE t.asset_id = a.id) AS tags FROM assets a WHERE a.status = 'ready' AND`;
+  const stmts = files.flatMap((f) => [
+    db.prepare(`${sel} a.content_hash = ? ORDER BY a.created_at LIMIT 5`).bind(FINGERPRINT.test(f.hash ?? "") ? f.hash : "-"),
+    db.prepare(`${sel} a.content_hash IS NULL AND a.file_name = ? AND a.size_bytes = ? ORDER BY a.created_at LIMIT 5`).bind(String(f.name ?? ""), Number(f.size) || -1),
+  ]);
+  const res = stmts.length ? await db.batch(stmts) : [];
+  const matches: Record<string, unknown[]> = {};
+  files.forEach((f, i) => {
+    const same = (res[i * 2].results as AssetRow[]).map((r) => ({ ...present(r), match: "same file" }));
+    const likely = (res[i * 2 + 1].results as AssetRow[]).map((r) => ({ ...present(r), match: "same name and size" }));
+    if (same.length + likely.length) matches[String(f.key)] = [...same, ...likely];
+  });
+  return c.json({ matches });
 });
 
 // Delete several assets at once: { ids: [...] } (up to 200 per call). Files go from R2, rows, tags and layout links from D1.
@@ -766,6 +791,19 @@ export default {
       .bind(`-${STALE_UPLOAD_HOURS} hours`)
       .all<AssetRow>();
     ctx.waitUntil(Promise.all(results.map((row) => abortAndForget(env, row))));
+
+    // Fingerprints for assets uploaded before duplicate detection (or by a client that didn't send one).
+    const unhashed = await env.DB.prepare(`SELECT * FROM assets WHERE status='ready' AND content_hash IS NULL ORDER BY size_bytes LIMIT 20`).all<AssetRow>();
+    ctx.waitUntil((async () => {
+      for (const row of unhashed.results) {
+        try {
+          const hash = await fingerprintObject(env.BUCKET, row.file_key, row.size_bytes);
+          if (hash) await env.DB.prepare(`UPDATE assets SET content_hash=? WHERE id=?`).bind(hash, row.id).run();
+        } catch (e) {
+          console.warn("fingerprint failed", row.id, e);
+        }
+      }
+    })());
 
     // Colour mode for assets uploaded before detection existed (or whose detection failed).
     const pending = await env.DB.prepare(`SELECT * FROM assets WHERE status='ready' AND mode_checked=0 LIMIT 25`).all<AssetRow>();

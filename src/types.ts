@@ -32,6 +32,7 @@ export interface AssetRow {
   mode_checked?: number;
   brand?: string;
   use_on?: string | null; // light | dark | any
+  content_hash?: string | null; // see src/fingerprint.ts
   uses_count?: number; // layouts: how many assets it uses
   tags?: string | null; // comma-joined, from GROUP_CONCAT
 }
