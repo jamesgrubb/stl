@@ -588,7 +588,36 @@ async function links(env: Env, id: string) {
     env.DB.prepare(`${sel} JOIN assets a ON a.id = l.asset_id WHERE l.layout_id = ? AND a.status = 'ready' ORDER BY l.position`).bind(id),
     env.DB.prepare(`${sel} JOIN assets a ON a.id = l.layout_id WHERE l.asset_id = ? AND a.status = 'ready' ORDER BY a.title`).bind(id),
   ]);
-  return { uses: (uses.results as AssetRow[]).map(present), usedIn: (usedIn.results as AssetRow[]).map(present) };
+  let usesRows = uses.results as AssetRow[];
+  let usesFrom = null;
+  if (!usesRows.length) {
+    // Another version of the same layout (.ai / .eps / @4x.png / CMYK / RGB) may have the links: show those.
+    const me = await env.DB.prepare(`SELECT id, brand, file_name FROM assets WHERE id = ? AND category = 'layouts'`).bind(id).first<{ id: string; brand: string; file_name: string }>();
+    if (me) {
+      const { results: linked } = await env.DB.prepare(
+        `SELECT DISTINCT a.id, a.title, a.file_name, a.ext FROM asset_links l JOIN assets a ON a.id = l.layout_id
+         WHERE a.brand = ? AND a.status = 'ready' AND a.id != ?`
+      )
+        .bind(me.brand, me.id)
+        .all<{ id: string; title: string; file_name: string; ext: string }>();
+      const twin = linked.find((x) => versionStem(x.file_name) === versionStem(me.file_name));
+      if (twin) {
+        usesRows = (await env.DB.prepare(`${sel} JOIN assets a ON a.id = l.asset_id WHERE l.layout_id = ? AND a.status = 'ready' ORDER BY l.position`).bind(twin.id).all<AssetRow>()).results;
+        usesFrom = { id: twin.id, title: twin.title, extension: twin.ext || extOf(twin.file_name) };
+      }
+    }
+  }
+  return { uses: usesRows.map(present), usesFrom, usedIn: (usedIn.results as AssetRow[]).map(present) };
+}
+
+/** A file name without what differs between versions of one design: extension, @4x, CMYK/RGB, "copy". */
+function versionStem(fileName: string): string {
+  return fileName
+    .toLowerCase()
+    .replace(/\.[a-z0-9]+$/, "")
+    .replace(/@\d+(\.\d+)?x/g, "")
+    .replace(/\b(cmyk|cymk|rgb|copy)\b/g, "")
+    .replace(/[^a-z0-9]+/g, "");
 }
 
 async function getAsset(env: Env, id: string): Promise<AssetRow | null> {

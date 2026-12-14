@@ -278,9 +278,16 @@ async function renderLinks(a) {
           )
           .join("")}</div></section>`
       : "";
-  box.innerHTML =
-    list("Uses these assets", full.uses ?? [], "Everything this layout is built from. Open one to download it.") +
-    list("Used in these layouts", full.usedIn ?? [], "");
+  const from = full.usesFrom
+    ? `Linked on the ${esc(full.usesFrom.extension.toUpperCase())} version, <a href="/?asset=${encodeURIComponent(full.usesFrom.id)}" data-open-asset="${esc(full.usesFrom.id)}">${esc(full.usesFrom.title)}</a>.`
+    : "Everything this layout is built from. Open one to download it.";
+  const empty =
+    a.category === "layouts" && !(full.uses ?? []).length
+      ? `<section class="links links-empty"><h3>Uses these assets</h3><p class="hint">No assets are linked to this layout yet.</p>${
+          state.isAdmin ? `<a class="btn small" href="/admin.html?brand=${encodeURIComponent(a.brand ?? "")}&edit=${encodeURIComponent(a.id)}&pick=1">Link assets</a>` : ""
+        }</section>`
+      : "";
+  box.innerHTML = empty + list("Uses these assets", full.uses ?? [], from) + list("Used in these layouts", full.usedIn ?? [], "");
 }
 
 function closeAsset({ push = true } = {}) {

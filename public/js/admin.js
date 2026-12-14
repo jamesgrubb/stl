@@ -803,6 +803,7 @@ $("#da-go").addEventListener("click", async () => {
 });
 
 let editing = null;
+let openPickerOnLoad = false; // ?pick=1: came from a layout's "Link assets" button
 function openEdit(a) {
   editing = a;
   $("#e-title").value = a.title;
@@ -822,9 +823,16 @@ function openEdit(a) {
   api(`/api/assets/${encodeURIComponent(a.id)}`)
     .then((full) => {
       if (editing?.id !== a.id) return;
-      editUses = full.uses ?? [];
+      // Links shown from another version of this layout aren't this asset's own: start empty.
+      editUses = full.usesFrom ? [] : full.uses ?? [];
       editing.uses = editUses.map((x) => x.id);
       renderUses();
+      if (openPickerOnLoad) {
+        openPickerOnLoad = false;
+        $("#e-category").value = "layouts";
+        renderUses();
+        $("#e-uses-choose").click();
+      }
     })
     .catch(() => {});
 }
@@ -1022,6 +1030,7 @@ async function boot() {
   setupWebMcp();
   // Opened from an asset's "Edit details" button on the library page (read before showTab tidies the URL).
   const editId = new URLSearchParams(location.search).get("edit");
+  openPickerOnLoad = new URLSearchParams(location.search).get("pick") === "1";
   showTab(location.hash === "#brand" ? "brand" : "assets");
   if (editId) {
     api(`/api/assets/${encodeURIComponent(editId)}`).then(openEdit, () => toast("That asset no longer exists"));
