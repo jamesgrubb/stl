@@ -317,3 +317,11 @@ Mark an asset **pending approval** while it's waiting for sign-off. The library 
 - **Downloads are locked** until it's approved. Visitors get *Download watermarked PNG* instead: the image with "Pending approval" burned in (the preview image for Illustrator, EPS, PDF and video). The original file answers 403 to anyone not signed in.
 - **Admins** signed in to the library can still download the original (*Download … (admin)*).
 - `/api/assets?pending=1` lists what's waiting.
+
+## Linking to a colour
+
+Every colour has a short link: **`/?green-dark`** opens the brand page, scrolls to *STL Green Dark* and highlights it. The name is the colour's name in lower case with hyphens, minus a short capitals prefix like `STL` ("STL-Black" → `/?black`).
+
+- The link icon on each colour card copies its link and puts it in the address bar.
+- A link without a brand goes to the first brand (in tab order) with that colour. If an earlier brand has a colour with the same name, the copied link includes the brand: `/?brand=rhythm&black`.
+- `/?colour=green-dark` works too.

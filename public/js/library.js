@@ -27,8 +27,32 @@ function readUrl() {
   if (!["light", "dark"].includes(state.on)) state.on = "";
   state.bg = state.on || "checker";
   state.view = p.get("view") === "brand" ? "brand" : "library";
+  // A colour link: /?green-dark (or ?colour=green-dark) opens the brand page at that colour.
+  state.colour = p.get("colour") || [...p.keys()].find((k) => p.get(k) === "" && !URL_KEYS.has(k) && /^[a-z0-9-]{1,60}$/.test(k)) || "";
+  if (state.colour) state.view = "brand";
+}
+const URL_KEYS = new Set(["brand", "view", "q", "category", "kind", "format", "mode", "tag", "on", "sort", "asset", "colour", "edit", "pick"]);
+let firstBrand = "";
+
+/** The short link for a colour: /?green-dark, with the brand only when another brand's colour has that name first. */
+// Every brand's colours, loaded once, so a link can be worked out (and copied) straight away on click.
+let allColours = null;
+const loadAllColours = () =>
+  (allColours ??= brandReady.then(({ brands }) =>
+    Promise.all(brands.map((b) => api(`/api/brand?brand=${encodeURIComponent(b.id)}`).then((x) => [b.id, colourSlugs(x.colours)], () => [b.id, []])))
+  ));
+let colourIndex = [];
+function colourLink(slug) {
+  // Before every brand's colours have loaded, assume the first brand's links are short (they always are).
+  const first = colourIndex.length ? colourIndex.find(([, slugs]) => slugs.includes(slug))?.[0] : brandId() === firstBrand ? brandId() : "";
+  // Short when this brand is the first with that colour name (which is where a link without a brand goes).
+  return `${location.origin}/?${first === brandId() ? "" : `brand=${brandId()}&`}${slug}`;
 }
 function writeUrl(push = false) {
+  if (state.view === "brand" && state.colour) {
+    const url = `${location.pathname}?${brandId() && brandId() !== firstBrand ? `brand=${brandId()}&` : ""}${state.colour}`;
+    return history[push ? "pushState" : "replaceState"](null, "", url);
+  }
   const p = new URLSearchParams();
   if (brandId()) p.set("brand", brandId());
   if (state.view === "brand") p.set("view", "brand");
@@ -527,12 +551,15 @@ async function renderBrand() {
   $("#headline").innerHTML = headlineHtml(brand.headline, brand.highlight);
   $("#tagline").textContent = brand.tagline;
   renderHeroLogo(brand).catch(() => {});
+  currentColours = brand.colours;
+  loadAllColours().then((list) => (colourIndex = list));
+  const slugs = colourSlugs(brand.colours);
   $("#swatches").innerHTML = brand.colours
     .map(
-      (c) => `<div class="swatch">
+      (c, i) => `<div class="swatch" id="colour-${slugs[i]}" data-colour="${slugs[i]}" tabindex="-1">
         <div class="chip" style="background:${esc(c.hex)};color:${contrastText(c.hex)}">${esc(c.role)}</div>
         <div class="info">
-          <strong>${esc(c.name)}</strong>
+          <span class="swatch-head"><strong>${esc(c.name)}</strong><button type="button" class="swatch-share" data-share-colour="${slugs[i]}" title="Copy a link to this colour (/?${slugs[i]})" aria-label="Copy a link to ${esc(c.name)}">${icon("link", 15)}</button></span>
           ${[["HEX", c.hex], ["RGB", c.rgb], ["CMYK", c.cmyk], ["Pantone", c.pantone]]
             .filter(([, v]) => v)
             .map(([k, v]) => `<span class="code"><span>${k}</span><button data-copy="${esc(v)}" title="Copy ${k}">${esc(v)}</button></span>`)
@@ -549,6 +576,45 @@ async function renderBrand() {
       </div>`
     )
     .join("");
+}
+
+let currentColours = [];
+
+/** URL names for colours: "STL Green Dark" → "green-dark" (a short capitals prefix like STL is dropped). Unique per brand. */
+function colourSlugs(colours) {
+  const seen = new Map();
+  return colours.map((c) => {
+    const words = String(c.name || c.hex || "colour").split(/[\s_-]+/).filter(Boolean);
+    if (words.length > 1 && /^[A-Z0-9&]{2,4}$/.test(words[0])) words.shift();
+    let slug = words.join("-").toLowerCase().replace(/[^a-z0-9-]+/g, "").replace(/-+/g, "-").replace(/^-|-$/g, "") || "colour";
+    const n = (seen.get(slug) ?? 0) + 1;
+    seen.set(slug, n);
+    return n > 1 ? `${slug}-${n}` : slug;
+  });
+}
+
+/** Scroll to the linked colour and highlight it; if this brand hasn't got it, look in the others. */
+async function focusColour() {
+  if (!state.colour) return;
+  const index = await loadAllColours(); // [brandId, slugs] in tab order
+  colourIndex = index;
+  const has = (id) => index.find(([b]) => b === id)?.[1].includes(state.colour);
+  // No brand in the link: the first brand (in tab order) with that colour, so a link means the same for everyone.
+  // With a brand: that brand, or else wherever the colour is.
+  const linkedBrand = new URLSearchParams(location.search).has("brand");
+  const target = linkedBrand && has(brandId()) ? brandId() : index.find(([, slugs]) => slugs.includes(state.colour))?.[0];
+  if (!target) {
+    toast(`No colour called “${state.colour}”`);
+    state.colour = "";
+    return writeUrl();
+  }
+  if (target !== brandId()) return location.replace(`/?brand=${target}&${state.colour}`);
+  const el = document.getElementById(`colour-${state.colour}`);
+  if (!el) return;
+  document.querySelectorAll(".swatch.is-target").forEach((x) => x.classList.remove("is-target"));
+  el.classList.add("is-target");
+  el.scrollIntoView({ behavior: "smooth", block: "center" });
+  el.focus({ preventScroll: true });
 }
 
 function showView() {
@@ -610,6 +676,12 @@ document.addEventListener("click", (e) => {
     return openAsset(t.dataset.openAsset);
   }
   if (t.dataset.watermarked) return watermarkedDownload(t.dataset.watermarked, t);
+  if (t.dataset.shareColour) {
+    state.colour = t.dataset.shareColour;
+    writeUrl(true);
+    focusColour();
+    return copy(colourLink(t.dataset.shareColour), "Link to this colour copied");
+  }
   if (t.dataset.adminDownload) return adminDownload(t.dataset.adminDownload, t);
   if (t.dataset.approve || t.dataset.markPending) return setPending(t.dataset.approve || t.dataset.markPending, !t.dataset.approve, t);
   if (t.hasAttribute("data-close")) return closeAsset();
@@ -624,6 +696,8 @@ document.addEventListener("click", (e) => {
   if (t.dataset.view) {
     e.preventDefault();
     state.view = t.dataset.view;
+    state.colour = "";
+    document.querySelectorAll(".swatch.is-target").forEach((x) => x.classList.remove("is-target"));
     writeUrl(true);
     showView();
   }
@@ -717,11 +791,15 @@ $("#admin-signout").addEventListener("click", () => {
 readUrl();
 syncControls();
 showView();
-await brandReady;
-writeUrl(); // put ?brand= in the address bar so the link can be shared
+firstBrand = (await brandReady).brands[0]?.id ?? "";
+const colourWithoutBrand = state.colour && !new URLSearchParams(location.search).has("brand");
+if (!colourWithoutBrand) writeUrl(); // put ?brand= in the address bar so the link can be shared
 // A tab keeps you on the same page (assets or brand basics) and drops the filters, which belong to the old brand.
 renderBrandTabs({ hrefFor: (id) => `/?brand=${id}${state.view === "brand" ? "&view=brand" : ""}` });
-renderBrand().catch(() => {});
+renderBrand()
+  .then(focusColour)
+  .then(() => colourWithoutBrand && state.colour && writeUrl())
+  .catch(() => {});
 meta = await api(withBrand("/api/meta"));
 renderFilters();
 await load();

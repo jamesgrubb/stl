@@ -219,6 +219,12 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .swatch .chip { height: 140px; display: flex; align-items: flex-end; padding: 12px; font: 600 12px var(--font-mono); }
 .swatch .info { padding: 12px 14px; display: grid; gap: 2px; font-size: 13px; }
 .swatch .info strong { font-size: 15px; }
+.swatch-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.swatch-share { border: 0; background: none; color: var(--text-faint); cursor: pointer; padding: 2px; border-radius: 6px; display: grid; }
+.swatch-share:hover, .swatch-share:focus-visible { color: var(--text); background: var(--surface-3); }
+.swatch { scroll-margin: 120px; }
+.swatch.is-target { outline: 3px solid var(--brand-primary); outline-offset: 3px; animation: swatch-hi 1.6s ease-out 1; }
+@keyframes swatch-hi { 0% { box-shadow: 0 0 0 14px color-mix(in srgb, var(--brand-primary) 35%, transparent); } 100% { box-shadow: 0 0 0 0 transparent; } }
 .swatch .code { display: flex; justify-content: space-between; gap: 8px; color: var(--text-muted); font-family: var(--font-mono); font-size: 12px; }
 .swatch .code button { border: 0; background: none; color: var(--text-faint); cursor: pointer; padding: 0; font: inherit; }
 .swatch .code button:hover { color: var(--text); }
