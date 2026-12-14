@@ -82,6 +82,7 @@
         <div style="display:flex;align-items:center;gap:12px;margin-bottom:16px">
           <h2 style="margin:0;flex:1">Library</h2>
           <input class="input" id="manage-q" type="search" placeholder="Filter…" style="max-width:260px">
+          <button class="btn small danger" id="delete-all" disabled>Delete all</button>
           <button class="btn small" id="sign-out">Sign out</button>
         </div>
         <div class="manage-tags" id="manage-tags" hidden></div>
@@ -169,6 +170,25 @@
       </div>
     </div>
   </main>
+
+  <dialog id="delete-all-dialog" class="danger-dialog" aria-labelledby="da-title">
+    <form method="dialog" id="delete-all-form">
+      <div class="danger-icon" aria-hidden="true">!</div>
+      <h2 id="da-title">Delete assets?</h2>
+      <p id="da-text"></p>
+      <ul class="da-sample" id="da-sample"></ul>
+      <p class="da-warn">This can't be undone. The files are removed from storage, and from any layouts that use them.</p>
+      <div class="field">
+        <label for="da-confirm">Type <strong>DELETE</strong> to confirm</label>
+        <input class="input" id="da-confirm" autocomplete="off" spellcheck="false">
+      </div>
+      <p class="da-progress" id="da-progress" role="status" hidden></p>
+      <div class="row">
+        <button class="btn" type="button" id="da-cancel">Cancel</button>
+        <button class="btn danger-solid" type="button" id="da-go" disabled>Delete</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog id="edit-dialog">
     <form method="dialog" id="edit-form">

@@ -515,3 +515,17 @@ body.has-admin-bar main { padding-bottom: 88px; }
 .uses-results { position: absolute; z-index: 5; left: 0; right: 0; top: calc(100% + 4px); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 4px; max-height: 260px; overflow: auto; box-shadow: 0 10px 30px rgb(0 0 0 / .4); }
 .uses-results li { cursor: pointer; }
 .uses-results li:hover { background: var(--surface-3); }
+
+/* Danger confirmation (Delete all) */
+.danger-dialog { border-color: color-mix(in srgb, var(--danger) 60%, var(--line)); box-shadow: 0 0 0 4px color-mix(in srgb, var(--danger) 18%, transparent), 0 24px 60px rgb(0 0 0 / .5); }
+.danger-dialog::backdrop { background: color-mix(in srgb, var(--danger) 14%, rgb(0 0 0 / .7)); }
+.danger-icon { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font: 800 24px/1 var(--font-display); color: #fff; background: var(--danger); }
+.danger-dialog p { margin: 0; color: var(--text-muted); }
+.danger-dialog p strong { color: var(--text); }
+.da-warn { color: var(--danger) !important; font-weight: 600; }
+.da-sample { margin: 0; padding: 10px 12px 10px 28px; background: var(--surface-2); border-radius: var(--radius-sm); font-size: 13px; display: grid; gap: 3px; max-height: 160px; overflow: auto; }
+.da-sample small { color: var(--text-faint); font: 600 10px var(--font-mono); margin-left: 4px; }
+.da-sample .more-count { list-style: none; margin-left: -16px; color: var(--text-faint); }
+.da-progress { font-variant-numeric: tabular-nums; }
+.btn.danger-solid { background: var(--danger); border-color: var(--danger); color: #fff; }
+.btn.danger-solid:disabled { opacity: .4; cursor: not-allowed; }

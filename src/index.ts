@@ -429,6 +429,34 @@ admin.delete("/assets/:id", async (c) => {
   return c.json({ ok: true });
 });
 
+// Delete several assets at once: { ids: [...] } (up to 200 per call). Files go from R2, rows, tags and layout links from D1.
+admin.post("/assets/delete", async (c) => {
+  const { ids } = await c.req.json<{ ids?: string[] }>();
+  if (!Array.isArray(ids) || ids.length === 0 || ids.length > 200) return c.json({ error: "ids must be a list of 1–200 asset ids" }, 400);
+  const unique = [...new Set(ids.map(String))];
+  const rows: AssetRow[] = [];
+  for (let i = 0; i < unique.length; i += 50) {
+    const chunk = unique.slice(i, i + 50);
+    const { results } = await c.env.DB.prepare(`SELECT * FROM assets WHERE id IN (${chunk.map(() => "?").join(",")})`)
+      .bind(...chunk)
+      .all<AssetRow>();
+    rows.push(...results);
+  }
+  for (const row of rows.filter((r) => r.status === "uploading")) await abortAndForget(c.env, row);
+  const ready = rows.filter((r) => r.status !== "uploading");
+  const keys = ready.flatMap((r) => [r.file_key, ...(r.thumb_key ? [r.thumb_key] : [])]);
+  for (let i = 0; i < keys.length; i += 1000) await c.env.BUCKET.delete(keys.slice(i, i + 1000));
+  const db = c.env.DB;
+  if (ready.length) await db.batch(
+    ready.flatMap((r) => [
+      db.prepare(`DELETE FROM asset_tags WHERE asset_id=?`).bind(r.id),
+      db.prepare(`DELETE FROM asset_links WHERE layout_id=? OR asset_id=?`).bind(r.id, r.id),
+      db.prepare(`DELETE FROM assets WHERE id=?`).bind(r.id),
+    ])
+  );
+  return c.json({ deleted: rows.length, notFound: unique.length - rows.length });
+});
+
 /* ------------------------------------------------------------------ */
 /* Admin: brand settings                                               */
 /* ------------------------------------------------------------------ */

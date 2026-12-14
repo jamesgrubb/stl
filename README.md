@@ -260,6 +260,13 @@ Each asset can say which background it's made for (*Use on*):
 - API: `GET /api/assets?on=light|dark`; uploads and `PATCH /api/admin/assets/:id` take `useOn` (`light`, `dark`,
   `any`, or null).
 
+## Deleting many assets
+
+Upload page → *Library* → **Delete all** deletes every asset in the brand whose tab is open. With a search or tag
+filter on, the button reads **Delete these N** and deletes only the matches. A red popup lists what will go, and the
+Delete button only works once you type `DELETE`. Files are removed from storage, with their tags and layout links;
+other brands are never touched. API: `POST /api/admin/assets/delete {ids: [...]}` (up to 200 per call).
+
 ## Layouts
 
 A layout is an example of the brand in use (a social post, the plenary screen, a poster) together with the assets it's

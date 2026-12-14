@@ -576,6 +576,8 @@ async function loadManage({ append = false } = {}) {
   if (q) p.set("q", q);
   if (manageTags.length) p.set("tag", manageTags.join(","));
   const data = await api(withBrand(`/api/assets?${p}`));
+  manageTotal = data.total;
+  updateDeleteAll();
   manageAssets = append ? [...manageAssets, ...data.assets] : data.assets;
   $("#manage").innerHTML = manageAssets.length
     ? manageAssets
@@ -618,6 +620,99 @@ $("#manage").addEventListener("click", async (e) => {
     loadManage();
   }
   if (b.dataset.edit) openEdit(a);
+});
+
+/* ------------------------------------------------------------------ */
+/* Delete all (or everything the current filter matches)               */
+/* ------------------------------------------------------------------ */
+
+let manageTotal = 0;
+let deleting = false;
+const manageFiltered = () => Boolean($("#manage-q").value.trim() || manageTags.length);
+const brandName = () => brandList.find((b) => b.id === brandId())?.name ?? "this brand";
+
+function updateDeleteAll() {
+  const btn = $("#delete-all");
+  btn.disabled = manageTotal === 0;
+  btn.textContent = manageFiltered() ? `Delete these ${manageTotal}` : `Delete all${manageTotal ? ` ${manageTotal}` : ""}`;
+}
+
+function manageParams() {
+  const p = new URLSearchParams({ sort: "newest" });
+  const q = $("#manage-q").value.trim();
+  if (q) p.set("q", q);
+  if (manageTags.length) p.set("tag", manageTags.join(","));
+  return p;
+}
+
+$("#delete-all").addEventListener("click", () => {
+  const n = manageTotal;
+  const what = manageFiltered()
+    ? `the <strong>${n}</strong> asset${n === 1 ? "" : "s"} in <strong>${esc(brandName())}</strong> that ${n === 1 ? "matches" : "match"} ${[
+        $("#manage-q").value.trim() && `“${esc($("#manage-q").value.trim())}”`,
+        ...manageTags.map((t) => `#${esc(t)}`),
+      ]
+        .filter(Boolean)
+        .join(" + ")}`
+    : `<strong>all ${n}</strong> asset${n === 1 ? "" : "s"} in <strong>${esc(brandName())}</strong>`;
+  $("#da-title").textContent = `Delete ${n} asset${n === 1 ? "" : "s"}?`;
+  $("#da-text").innerHTML = `You're about to permanently delete ${what}. Other brands aren't touched.`;
+  $("#da-sample").innerHTML =
+    manageAssets
+      .slice(0, 5)
+      .map((a) => `<li>${esc(a.title)} <small>${esc(a.extension.toUpperCase())}</small></li>`)
+      .join("") + (n > 5 ? `<li class="more-count">…and ${n - 5} more</li>` : "");
+  $("#da-confirm").value = "";
+  $("#da-go").disabled = true;
+  $("#da-go").textContent = `Delete ${n} asset${n === 1 ? "" : "s"}`;
+  $("#da-progress").hidden = true;
+  $("#delete-all-dialog").showModal();
+  $("#da-confirm").focus();
+});
+
+$("#da-confirm").addEventListener("input", () => ($("#da-go").disabled = $("#da-confirm").value.trim() !== "DELETE" || deleting));
+$("#da-cancel").addEventListener("click", () => !deleting && $("#delete-all-dialog").close());
+$("#delete-all-form").addEventListener("submit", (e) => {
+  e.preventDefault(); // Enter in the box: only the Delete button deletes
+  if (!$("#da-go").disabled) $("#da-go").click();
+});
+$("#delete-all-dialog").addEventListener("cancel", (e) => deleting && e.preventDefault()); // no Escape mid-way
+
+$("#da-go").addEventListener("click", async () => {
+  if ($("#da-confirm").value.trim() !== "DELETE" || deleting) return;
+  deleting = true;
+  $("#da-go").disabled = $("#da-cancel").disabled = $("#da-confirm").disabled = true;
+  const progress = $("#da-progress");
+  progress.hidden = false;
+  let done = 0;
+  try {
+    // Collect every matching id first (the table only shows 50 at a time), then delete in batches.
+    progress.textContent = "Finding the assets…";
+    const ids = [];
+    for (let page = 1; ; page++) {
+      const p = manageParams();
+      p.set("limit", "100");
+      p.set("page", String(page));
+      const data = await api(withBrand(`/api/assets?${p}`));
+      ids.push(...data.assets.map((a) => a.id));
+      if (page >= data.pages) break;
+    }
+    for (let i = 0; i < ids.length; i += 100) {
+      progress.textContent = `Deleting ${Math.min(i + 100, ids.length)} of ${ids.length}…`;
+      done += (await api("/api/admin/assets/delete", { method: "POST", token, body: { ids: ids.slice(i, i + 100) } })).deleted;
+    }
+    toast(`Deleted ${done} asset${done === 1 ? "" : "s"}`);
+    $("#delete-all-dialog").close();
+  } catch (err) {
+    progress.textContent = `Stopped after ${done}: ${err.message}`;
+    toast(err.message);
+  } finally {
+    deleting = false;
+    $("#da-cancel").disabled = $("#da-confirm").disabled = false;
+    $("#da-confirm").value = "";
+    loadManage();
+    loadTags(token, { force: true }).catch(() => {});
+  }
 });
 
 let editing = null;
