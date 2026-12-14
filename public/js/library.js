@@ -56,10 +56,18 @@ function renderFilters() {
     .map((f) => `<button class="filter" data-format="${esc(f.ext)}" aria-pressed="${state.format === f.ext}">${f.ext ? esc(f.ext.toUpperCase()) : "Any format"}<span class="count">${f.n}</span></button>`)
     .join("");
 
-  const modes = (meta.colourModes ?? []).sort((a, b) => Object.keys(MODE_LABELS).indexOf(a.mode) - Object.keys(MODE_LABELS).indexOf(b.mode));
-  $("#modes-group").hidden = modes.length === 0;
-  $("#modes").innerHTML = [{ mode: "", n: null }, ...modes]
-    .map((m) => `<button class="filter" data-mode="${esc(m.mode)}" aria-pressed="${state.mode === m.mode}">${m.mode ? esc(MODE_LABELS[m.mode] ?? m.mode) : "Screen and print"}<span class="count">${m.n ?? ""}</span></button>`)
+  // Screen or print: always both choices (with their counts, 0 included); greyscale and mixed only if there are any.
+  // No "both" option: click the chosen one again to see everything.
+  const found = Object.fromEntries((meta.colourModes ?? []).map((m) => [m.mode, m.n]));
+  const modes = ["cmyk", "rgb", "gray", "mixed"] // Print first, then Screen
+    .filter((m) => m === "rgb" || m === "cmyk" || found[m] || state.mode === m)
+    .map((m) => ({ mode: m, n: found[m] ?? 0 }));
+  $("#modes-group").hidden = !Object.keys(found).length && !state.mode;
+  $("#modes").innerHTML = modes
+    .map(
+      (m) => `<button class="filter" data-mode="${esc(m.mode)}" aria-pressed="${state.mode === m.mode}" ${m.n || state.mode === m.mode ? "" : "disabled"}
+        title="${state.mode === m.mode ? "Click again to show everything" : `Only ${esc(MODE_LABELS[m.mode])} assets`}">${esc(MODE_LABELS[m.mode])}<span class="count">${m.n}</span></button>`
+    )
     .join("");
 
   $("#tags-group").hidden = meta.tags.length === 0;
@@ -333,6 +341,7 @@ function showView() {
 
 /* ---------- Events ---------- */
 function setFilter(key, value) {
+  if (key === "mode" && state.mode === value) value = ""; // Screen / Print: click again to clear
   if (key === "tag") {
     // Clicking a tag adds it to the stack; clicking it again takes it off.
     const list = tagList();

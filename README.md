@@ -98,7 +98,8 @@ Uploaded files are served with `X-Content-Type-Options: nosniff` and a sandboxin
   - AI, EPS and PDF: a "CMYK" or "RGB" in the file name wins. Otherwise the Illustrator/EPS colour-model comments
     decide, and failing those, which colour spaces the file uses. A file that leans on both is marked "mixed".
   - Video, fonts and other documents have no colour mode.
-- The library calls RGB assets **Screen** and CMYK assets **Print** (filter *Screen or print*, card badges), with the
+- The library calls CMYK assets **Print** and RGB assets **Screen** (filter *Screen or print*: pick one, click it again
+  to see everything; card badges), with the
   colour mode in brackets. `?mode=screen` and `?mode=print` work as links, and searching "screen" or "print" finds them.
 - To correct a colour mode, use *Edit* in Manage assets (*Detect again* re-reads the file). Assets uploaded before this
   feature are filled in by the hourly job.

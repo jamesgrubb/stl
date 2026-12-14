@@ -529,3 +529,4 @@ body.has-admin-bar main { padding-bottom: 88px; }
 .da-progress { font-variant-numeric: tabular-nums; }
 .btn.danger-solid { background: var(--danger); border-color: var(--danger); color: #fff; }
 .btn.danger-solid:disabled { opacity: .4; cursor: not-allowed; }
+.filter:disabled { opacity: .4; cursor: default; }
