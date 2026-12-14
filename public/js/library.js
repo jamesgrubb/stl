@@ -301,6 +301,64 @@ function closeAsset({ push = true } = {}) {
   document.querySelector(`.card[data-id="${CSS.escape(id)}"]`)?.focus();
 }
 
+/* ---------- Hero logo ---------- */
+/** File name without what differs between versions of one design (matches versionStem on the server). */
+const versionStem = (n) =>
+  n.toLowerCase().replace(/\.[a-z0-9]+$/, "").replace(/@\d+(\.\d+)?x/g, "").replace(/\b(cmyk|cymk|rgb|copy)\b/g, "").replace(/[^a-z0-9]+/g, "");
+
+const isDarkColour = (hex) => {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex ?? "");
+  if (!m) return true;
+  const n = parseInt(m[1], 16);
+  return 0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255) < 128;
+};
+
+/**
+ * The brand's primary logo, large, beside the headline: the Logos asset tagged "primary", else the logo best
+ * suited to the page background. Shown on the background it's meant for, with a download for each version.
+ */
+async function renderHeroLogo(brand) {
+  const box = $("#hero-logo");
+  const id = (await brandReady).id;
+  const { assets } = await api(`/api/assets?brand=${encodeURIComponent(id)}&category=logos&limit=100&sort=oldest`);
+  const showable = assets.filter((a) => a.thumbUrl || isInlineImage(a));
+  const pageOn = isDarkColour(brand.theme?.ink) ? "dark" : "light";
+  const score = (a) => (a.tags.includes("primary") ? 100 : 0) + (a.useOn === pageOn ? 10 : a.useOn === "any" ? 5 : 0) + (a.kind === "vector" ? 1 : 0);
+  const pick = showable.sort((x, y) => score(y) - score(x))[0];
+  $(".hero").classList.toggle("has-logo", !!pick);
+  if (!pick) {
+    box.hidden = true;
+    box.innerHTML = "";
+    return;
+  }
+  const stem = versionStem(pick.fileName);
+  const order = ["svg", "ai", "eps", "pdf", "png", "jpg", "jpeg", "webp"];
+  const rank = (e) => (order.includes(e) ? order.indexOf(e) : 99);
+  const versions = assets
+    .filter((a) => versionStem(a.fileName) === stem)
+    .sort((x, y) => rank(x.extension) - rank(y.extension) || x.sizeBytes - y.sizeBytes);
+  const src = pick.kind === "vector" && isInlineImage(pick) ? pick.url : pick.thumbUrl || pick.url;
+  const bg = pick.useOn === "dark" ? "dark" : pick.useOn === "light" ? "light" : "plain";
+  box.innerHTML = `
+    <a class="hero-logo-art ${bg}" href="/?asset=${encodeURIComponent(pick.id)}" data-open-asset="${esc(pick.id)}" title="${esc(pick.title)}">
+      <img src="${esc(src)}" alt="${esc(brand.name)} logo">
+    </a>
+    <figcaption>
+      <span class="hero-logo-label">${pick.tags.includes("primary") ? "Primary logo" : "Logo"}${
+        pick.useOn === "dark" ? " · dark backgrounds" : pick.useOn === "light" ? " · light backgrounds" : ""
+      }</span>
+      <span class="hero-logo-downloads">${versions
+        .map(
+          (v) =>
+            `<a class="btn small" href="${esc(v.downloadUrl)}" download title="${esc(v.fileName)} · ${fmtBytes(v.sizeBytes)}">${icon("download")} ${esc(
+              v.extension.toUpperCase()
+            )}</a>`
+        )
+        .join("")}</span>
+    </figcaption>`;
+  box.hidden = false;
+}
+
 /* ---------- Brand basics ---------- */
 async function renderBrand() {
   const brand = await fetchBrand();
@@ -311,6 +369,7 @@ async function renderBrand() {
   $("#brand-view").classList.toggle("is-empty", empty);
   $("#headline").innerHTML = headlineHtml(brand.headline, brand.highlight);
   $("#tagline").textContent = brand.tagline;
+  renderHeroLogo(brand).catch(() => {});
   $("#swatches").innerHTML = brand.colours
     .map(
       (c) => `<div class="swatch">

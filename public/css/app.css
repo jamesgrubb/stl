@@ -46,6 +46,27 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .hero h1 .glow { background: var(--brand-gradient); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .hero p { margin: 0 0 28px; color: var(--text-muted); font-size: 18px; max-width: 46ch; }
+.hero-top { display: grid; gap: clamp(20px, 4vw, 48px); align-items: center; }
+.hero.has-logo .hero-top { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); margin-bottom: 28px; }
+.hero.has-logo h1 { font-size: clamp(32px, 4.4vw, 56px); }
+.hero.has-logo .hero-text p { margin-bottom: 0; }
+.hero-logo { margin: 0; display: grid; gap: 10px; }
+.hero-logo-art {
+  position: relative; display: block; border-radius: var(--radius); border: 1px solid var(--line);
+  aspect-ratio: 16 / 9; overflow: hidden; background: var(--surface);
+}
+.hero-logo-art.dark { background: var(--preview-dark); }
+.hero-logo-art.light { background: var(--preview-light); }
+/* The art always fits inside the panel, with room around it, whatever its shape. */
+.hero-logo-art img { position: absolute; inset: clamp(20px, 9%, 56px); width: calc(100% - 2 * clamp(20px, 9%, 56px)); height: calc(100% - 2 * clamp(20px, 9%, 56px)); object-fit: contain; }
+.hero-logo-art:hover { border-color: var(--text-muted); }
+.hero-logo figcaption { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+.hero-logo-label { color: var(--text-muted); font-size: 13px; }
+.hero-logo-downloads { display: flex; flex-wrap: wrap; gap: 6px; }
+@media (max-width: 760px) {
+  .hero.has-logo .hero-top { grid-template-columns: 1fr; }
+  .hero-logo { order: -1; }
+}
 .search {
   position: relative; max-width: 640px;
 }
