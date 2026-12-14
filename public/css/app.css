@@ -556,3 +556,5 @@ body.has-admin-bar main { padding-bottom: 88px; }
 .pick-dialog .more { margin: 0 0 8px; }
 .pick-foot { display: flex; align-items: center; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--line); }
 .pick-foot #pick-count { flex: 1; color: var(--text-muted); font-size: 14px; }
+.pick-tile .pick-brand { color: var(--text-muted); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick-tools #pick-brand { flex: 0 1 220px; }

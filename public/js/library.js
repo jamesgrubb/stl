@@ -259,6 +259,9 @@ async function openAsset(id, { push = true } = {}) {
   renderLinks(a).catch(() => {});
 }
 
+const brandNames = {};
+brandReady.then(({ brands }) => brands.forEach((b) => (brandNames[b.id] = b.name)));
+
 /** Layouts: "Uses" (the assets it's built from) and, on any asset, "Used in" (the layouts that use it). */
 async function renderLinks(a) {
   const full = a.uses ? a : await api(`/api/assets/${encodeURIComponent(a.id)}`);
@@ -269,7 +272,9 @@ async function renderLinks(a) {
       ? `<section class="links"><h3>${title} <small>${items.length}</small></h3>${hint ? `<p class="hint">${hint}</p>` : ""}<div class="link-grid">${items
           .map(
             (x) => `<a class="link-card" href="/?asset=${encodeURIComponent(x.id)}" data-open-asset="${esc(x.id)}" title="${esc(x.title)}">
-              ${previewHtml(x, { bg: "checker" })}<span>${esc(x.title)}</span><small>${esc(x.extension.toUpperCase())}${x.useOn ? ` · ${esc(USE_ON[x.useOn])}` : ""}</small></a>`
+              ${previewHtml(x, { bg: "checker" })}<span>${esc(x.title)}</span><small>${esc(x.extension.toUpperCase())}${x.useOn ? ` · ${esc(USE_ON[x.useOn])}` : ""}${
+                x.brand && x.brand !== brandId() ? ` · ${esc(brandNames[x.brand] ?? x.brand)}` : ""
+              }</small></a>`
           )
           .join("")}</div></section>`
       : "";

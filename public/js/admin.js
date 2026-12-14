@@ -754,7 +754,7 @@ function renderUses() {
       ? `<li class="hint">Loading…</li>`
       : editUses
           .map(
-            (x, i) => `<li data-id="${esc(x.id)}">${previewHtml(x, { bg: "checker" })}<span>${esc(x.title)} <small>${esc(x.extension.toUpperCase())}</small></span>
+            (x, i) => `<li data-id="${esc(x.id)}">${previewHtml(x, { bg: "checker" })}<span>${esc(x.title)} <small>${esc(x.extension.toUpperCase())}${x.brand && x.brand !== brandId() ? ` · ${esc(brandList.find((b) => b.id === x.brand)?.name ?? x.brand)}` : ""}</small></span>
               <button type="button" class="icon-btn" data-uses-move="-1" ${i ? "" : "disabled"} aria-label="Move ${esc(x.title)} up">↑</button>
               <button type="button" class="icon-btn danger" data-uses-remove aria-label="Remove ${esc(x.title)}">×</button></li>`
           )
@@ -779,6 +779,7 @@ $("#e-uses-choose").addEventListener("click", () => {
   pick.selected = new Map((editUses ?? []).map((x) => [x.id, x])); // keeps the current order
   $("#pick-q").value = "";
   $("#pick-only").checked = false;
+  $("#pick-brand").innerHTML = `<option value="">All brands</option>` + brandList.map((b) => `<option value="${esc(b.id)}">${esc(b.name)}</option>`).join("");
   $("#pick-cat").innerHTML =
     `<option value="">All categories</option>` + meta.categories.filter((c) => c.id !== "layouts").map((c) => `<option value="${c.id}">${esc(c.label)}</option>`).join("");
   $("#pick-dialog").showModal();
@@ -798,8 +799,9 @@ async function loadPick({ append = false } = {}) {
     const q = $("#pick-q").value.trim();
     if (q) p.set("q", q);
     if ($("#pick-cat").value) p.set("category", $("#pick-cat").value);
+    if ($("#pick-brand").value) p.set("brand", $("#pick-brand").value); // none = every brand
     if (!append) grid.setAttribute("aria-busy", "true");
-    const data = await api(withBrand(`/api/assets?${p}`));
+    const data = await api(`/api/assets?${p}`);
     if (seq !== pick.seq) return;
     const found = data.assets.filter((x) => x.id !== editing?.id);
     pick.results = append ? [...pick.results, ...found] : found;
@@ -811,10 +813,11 @@ async function loadPick({ append = false } = {}) {
         .map(
           (x) => `<button type="button" class="pick-tile" data-pick="${esc(x.id)}" aria-pressed="${pick.selected.has(x.id)}" title="${esc(x.title)}">
             ${previewHtml(x, { bg: x.useOn === "dark" ? "dark" : "checker" })}<span class="pick-check" aria-hidden="true">✓</span>
-            <span class="pick-name">${esc(x.title)}</span><small>${esc(x.extension.toUpperCase())}${x.category ? ` · ${esc(meta.categories.find((c) => c.id === x.category)?.label ?? x.category)}` : ""}</small></button>`
+            <span class="pick-name">${esc(x.title)}</span><small>${esc(x.extension.toUpperCase())}${x.category ? ` · ${esc(meta.categories.find((c) => c.id === x.category)?.label ?? x.category)}` : ""}</small>
+            ${$("#pick-brand").value ? "" : `<small class="pick-brand">${esc(brandList.find((b) => b.id === x.brand)?.name ?? "")}</small>`}</button>`
         )
         .join("")
-    : `<p class="hint pick-empty">${$("#pick-only").checked ? "Nothing selected yet." : "No assets match. Upload them to this brand first, or try another search."}</p>`;
+    : `<p class="hint pick-empty">${$("#pick-only").checked ? "Nothing selected yet." : "No assets match. Try another search, category or brand."}</p>`;
   $("#pick-more").hidden = pick.page >= pick.pages;
   updatePickCount();
 }
@@ -840,6 +843,7 @@ $("#pick-q").addEventListener("input", () => {
 });
 $("#pick-q").addEventListener("keydown", (e) => e.key === "Enter" && e.preventDefault());
 $("#pick-cat").addEventListener("change", () => loadPick().catch((err) => toast(err.message)));
+$("#pick-brand").addEventListener("change", () => loadPick().catch((err) => toast(err.message)));
 $("#pick-only").addEventListener("change", () => loadPick().catch((err) => toast(err.message)));
 $("#pick-more").addEventListener("click", () => {
   pick.page++;
