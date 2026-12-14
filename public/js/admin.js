@@ -1,4 +1,4 @@
-import { $, api, brandId, brandReady, clearAdminToken, esc, fmtBytes, fmtDate, getAdminToken, MODE_LABELS, previewHtml, renderBrandTabs, setAdminToken, toast, guessUseOn, USE_ON, USE_ON_SHORT, useOnFromImage, withBrand } from "./common.js";
+import { $, api, brandId, brandReady, clearAdminToken, esc, fmtBytes, fmtDate, formatName, getAdminToken, MODE_LABELS, previewHtml, renderBrandTabs, setAdminToken, toast, guessUseOn, USE_ON, USE_ON_SHORT, useOnFromImage, withBrand } from "./common.js";
 import { fingerprint } from "./fingerprint.js";
 import { hasUnsavedBrandChanges, initBrandEditor, reloadBrand } from "./brand-editor.js";
 import { modelContext, registerAdminTools, unregisterAll } from "./webmcp.js";
@@ -747,7 +747,7 @@ $("#delete-all").addEventListener("click", () => {
   $("#da-sample").innerHTML =
     manageAssets
       .slice(0, 5)
-      .map((a) => `<li>${esc(a.title)} <small>${esc(a.extension.toUpperCase())}</small></li>`)
+      .map((a) => `<li>${esc(a.title)} <small>${esc(formatName(a.extension))}</small></li>`)
       .join("") + (n > 5 ? `<li class="more-count">…and ${n - 5} more</li>` : "");
   $("#da-confirm").value = "";
   $("#da-go").disabled = true;
@@ -813,7 +813,7 @@ function openEdit(a) {
   $("#e-useon").value = a.useOn ?? "";
   $("#e-brand").innerHTML = brandList.map((b) => `<option value="${esc(b.id)}" ${b.id === a.brand ? "selected" : ""}>${esc(b.name)}</option>`).join("");
   $("#e-preview").hidden = !["eps", "epsf", ...PDF_LIKE].includes(a.extension);
-  $("#e-make-preview").textContent = `Make preview from the ${a.extension.toUpperCase()}`;
+  $("#e-make-preview").textContent = `Make preview from the ${formatName(a.extension)} file`;
   $("#e-preview-note").textContent = a.thumbUrl ? "Has a preview." : "No preview yet.";
   $("#e-desc").value = a.description;
   editUses = null;
@@ -849,7 +849,7 @@ function renderUses() {
       ? `<li class="hint">Loading…</li>`
       : editUses
           .map(
-            (x, i) => `<li data-id="${esc(x.id)}">${previewHtml(x, { bg: "checker" })}<span>${esc(x.title)} <small>${esc(x.extension.toUpperCase())}${x.brand && x.brand !== brandId() ? ` · ${esc(brandList.find((b) => b.id === x.brand)?.name ?? x.brand)}` : ""}</small></span>
+            (x, i) => `<li data-id="${esc(x.id)}">${previewHtml(x, { bg: "checker" })}<span>${esc(x.title)} <small>${esc(formatName(x.extension))}${x.brand && x.brand !== brandId() ? ` · ${esc(brandList.find((b) => b.id === x.brand)?.name ?? x.brand)}` : ""}</small></span>
               <button type="button" class="icon-btn" data-uses-move="-1" ${i ? "" : "disabled"} aria-label="Move ${esc(x.title)} up">↑</button>
               <button type="button" class="icon-btn danger" data-uses-remove aria-label="Remove ${esc(x.title)}">×</button></li>`
           )
@@ -908,7 +908,7 @@ async function loadPick({ append = false } = {}) {
         .map(
           (x) => `<button type="button" class="pick-tile" data-pick="${esc(x.id)}" aria-pressed="${pick.selected.has(x.id)}" title="${esc(x.title)}">
             ${previewHtml(x, { bg: x.useOn === "dark" ? "dark" : "checker" })}<span class="pick-check" aria-hidden="true">✓</span>
-            <span class="pick-name">${esc(x.title)}</span><small>${esc(x.extension.toUpperCase())}${x.category ? ` · ${esc(meta.categories.find((c) => c.id === x.category)?.label ?? x.category)}` : ""}</small>
+            <span class="pick-name">${esc(x.title)}</span><small>${esc(formatName(x.extension))}${x.category ? ` · ${esc(meta.categories.find((c) => c.id === x.category)?.label ?? x.category)}` : ""}</small>
             ${$("#pick-brand").value ? "" : `<small class="pick-brand">${esc(brandList.find((b) => b.id === x.brand)?.name ?? "")}</small>`}</button>`
         )
         .join("")

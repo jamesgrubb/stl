@@ -89,7 +89,7 @@ export function previewHtml(a, { bg = "checker" } = {}) {
   const cls = ["preview", a.kind === "video" ? "dark" : src ? bg : ""].join(" ");
   const inner = src
     ? `<img src="${esc(src)}" alt="" loading="lazy" decoding="async">`
-    : `<span class="fileicon">${icon(KIND_ICON[a.kind] ?? "file", 36)}${esc(a.extension || a.kind)}</span>`;
+    : `<span class="fileicon">${icon(KIND_ICON[a.kind] ?? "file", 36)}${esc(a.extension ? formatName(a.extension) : a.kind)}</span>`;
   const play = a.kind === "video" ? `<span class="play">${icon("play", 14)}</span>` : "";
   return `<div class="${cls}">${inner}${play}</div>`;
 }
@@ -249,6 +249,32 @@ export function applyBrandChrome(brand, pageTitle = "Brand Library") {
   document.querySelector('link[rel="icon"]')?.setAttribute("href", brand.logoUrl);
   document.title = `${brand.name} — ${pageTitle}`;
 }
+
+/* ---------- File format names ---------- */
+// "AI" now reads as artificial intelligence, so app formats are named by their app.
+const FORMAT_APPS = {
+  ai: ["Illustrator", "Adobe Illustrator"],
+  psd: ["Photoshop", "Adobe Photoshop"],
+  psb: ["Photoshop", "Adobe Photoshop (large document)"],
+  indd: ["InDesign", "Adobe InDesign"],
+  idml: ["InDesign (IDML)", "Adobe InDesign Markup"],
+  aep: ["After Effects", "Adobe After Effects"],
+  prproj: ["Premiere Pro", "Adobe Premiere Pro"],
+  xd: ["Adobe XD", "Adobe XD"],
+  fig: ["Figma", "Figma"],
+  sketch: ["Sketch", "Sketch"],
+  key: ["Keynote", "Apple Keynote"],
+  pptx: ["PowerPoint", "Microsoft PowerPoint"],
+  docx: ["Word", "Microsoft Word"],
+  xlsx: ["Excel", "Microsoft Excel"],
+};
+/** Short name for a file format: "Illustrator" for .ai, "EPS" for .eps. */
+export const formatName = (ext) => FORMAT_APPS[(ext ?? "").toLowerCase()]?.[0] ?? (ext ?? "").toUpperCase();
+/** Full name for tooltips: "Adobe Illustrator file (.ai)". */
+export const formatTitle = (ext) => {
+  const e = (ext ?? "").toLowerCase();
+  return FORMAT_APPS[e] ? `${FORMAT_APPS[e][1]} file (.${e})` : `${e.toUpperCase()} file`;
+};
 
 /** Headline HTML with the highlighted words wrapped in the gradient span. */
 export function headlineHtml(headline, highlight) {

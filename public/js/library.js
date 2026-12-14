@@ -1,5 +1,5 @@
 import { registerLibraryTools } from "./webmcp.js";
-import { $, api, applyBrandChrome, brandId, brandReady, checkedAdminToken, clearAdminToken, contrastText, copy, esc, fetchBrand, fmtBytes, fmtDate, fmtDuration, headlineHtml, icon, isInlineImage, KIND_LABELS, MODE_LABELS, MODE_SHORT, previewHtml, USE_ON, renderBrandTabs, withBrand } from "./common.js";
+import { $, api, applyBrandChrome, brandId, brandReady, checkedAdminToken, clearAdminToken, contrastText, copy, esc, fetchBrand, fmtBytes, fmtDate, fmtDuration, formatName, formatTitle, headlineHtml, icon, isInlineImage, KIND_LABELS, MODE_LABELS, MODE_SHORT, previewHtml, USE_ON, renderBrandTabs, withBrand } from "./common.js";
 
 const state = {
   q: "",
@@ -53,7 +53,7 @@ function renderFilters() {
   const formats = meta.formats ?? [];
   $("#formats-group").hidden = formats.length === 0;
   $("#formats").innerHTML = [{ ext: "", n: meta.totals.n }, ...formats]
-    .map((f) => `<button class="filter" data-format="${esc(f.ext)}" aria-pressed="${state.format === f.ext}">${f.ext ? esc(f.ext.toUpperCase()) : "Any format"}<span class="count">${f.n}</span></button>`)
+    .map((f) => `<button class="filter" data-format="${esc(f.ext)}" aria-pressed="${state.format === f.ext}">${f.ext ? esc(formatName(f.ext) === f.ext.toUpperCase() ? formatName(f.ext) : `${formatName(f.ext)} (.${f.ext})`) : "Any format"}<span class="count">${f.n}</span></button>`)
     .join("");
 
   // Screen or print: always both choices (with their counts, 0 included); greyscale and mixed only if there are any.
@@ -110,7 +110,7 @@ function filterLabel(k) {
   if (k === "q") return `“${v}”`;
   if (k === "category") return meta?.categories.find((c) => c.id === v)?.label ?? v;
   if (k === "kind") return KIND_LABELS[v] ?? v;
-  if (k === "format") return v.toUpperCase();
+  if (k === "format") return formatName(v);
   if (k === "mode") return MODE_LABELS[v] ?? v;
   if (k === "on") return `For ${USE_ON[v]?.toLowerCase() ?? v}`;
   return `#${v}`;
@@ -180,7 +180,7 @@ function renderGrid() {
           ${previewHtml(a, { bg: state.on || "checker" })}
           <span class="body">
             <span class="title">${esc(a.title)}</span>
-            <span class="meta"><span class="badge ext-${esc(a.extension)}">${esc(a.extension || a.kind)}</span>${modeBadge(a)}${fmtBytes(a.sizeBytes)}${
+            <span class="meta"><span class="badge ext-${esc(a.extension)}" title="${esc(a.extension ? formatTitle(a.extension) : a.kind)}">${esc(a.extension ? formatName(a.extension) : a.kind)}</span>${modeBadge(a)}${fmtBytes(a.sizeBytes)}${
               a.width ? ` · ${a.width}×${a.height}` : ""
             }${a.durationSeconds ? ` · ${fmtDuration(a.durationSeconds)}` : ""}${a.usesCount ? ` · uses ${a.usesCount}` : ""}</span>
           </span>
@@ -219,14 +219,14 @@ async function openAsset(id, { push = true } = {}) {
     <div class="drawer-backdrop" data-close></div>
     <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
       <header>
-        <span class="badge ext-${esc(a.extension)}">${esc(a.extension || a.kind)}</span>${modeBadge(a)}
+        <span class="badge ext-${esc(a.extension)}" title="${esc(a.extension ? formatTitle(a.extension) : a.kind)}">${esc(a.extension ? formatName(a.extension) : a.kind)}</span>${modeBadge(a)}
         <h2 id="drawer-title">${esc(a.title)}</h2>
         <button class="icon-btn" data-close aria-label="Close">${icon("close", 20)}</button>
       </header>
       ${stageHtml(a)}
       <div class="content">
         <div class="actions">
-          <a class="btn primary" href="${esc(a.downloadUrl)}" download>${icon("download")} Download ${esc(a.extension.toUpperCase())} · ${fmtBytes(a.sizeBytes)}</a>
+          <a class="btn primary" href="${esc(a.downloadUrl)}" download title="${esc(formatTitle(a.extension))}">${icon("download")} Download ${esc(formatName(a.extension))} · ${fmtBytes(a.sizeBytes)}</a>
           <button class="btn" data-copy="${esc(abs)}">${icon("link")} Copy link</button>
           <a class="btn" href="${esc(a.url)}" target="_blank" rel="noopener">${icon("open")} Open</a>
           ${state.isAdmin ? `<a class="btn" href="/admin.html?edit=${encodeURIComponent(a.id)}">Edit details</a>` : ""}
@@ -272,14 +272,14 @@ async function renderLinks(a) {
       ? `<section class="links"><h3>${title} <small>${items.length}</small></h3>${hint ? `<p class="hint">${hint}</p>` : ""}<div class="link-grid">${items
           .map(
             (x) => `<a class="link-card" href="/?asset=${encodeURIComponent(x.id)}" data-open-asset="${esc(x.id)}" title="${esc(x.title)}">
-              ${previewHtml(x, { bg: "checker" })}<span>${esc(x.title)}</span><small>${esc(x.extension.toUpperCase())}${x.useOn ? ` · ${esc(USE_ON[x.useOn])}` : ""}${
+              ${previewHtml(x, { bg: "checker" })}<span>${esc(x.title)}</span><small>${esc(formatName(x.extension))}${x.useOn ? ` · ${esc(USE_ON[x.useOn])}` : ""}${
                 x.brand && x.brand !== brandId() ? ` · ${esc(brandNames[x.brand] ?? x.brand)}` : ""
               }</small></a>`
           )
           .join("")}</div></section>`
       : "";
   const from = full.usesFrom
-    ? `Linked on the ${esc(full.usesFrom.extension.toUpperCase())} version, <a href="/?asset=${encodeURIComponent(full.usesFrom.id)}" data-open-asset="${esc(full.usesFrom.id)}">${esc(full.usesFrom.title)}</a>.`
+    ? `Linked on the ${esc(formatName(full.usesFrom.extension))} version, <a href="/?asset=${encodeURIComponent(full.usesFrom.id)}" data-open-asset="${esc(full.usesFrom.id)}">${esc(full.usesFrom.title)}</a>.`
     : "Everything this layout is built from. Open one to download it.";
   const empty =
     a.category === "layouts" && !(full.uses ?? []).length
@@ -370,8 +370,8 @@ async function renderHeroLogo(brand) {
           <span class="hero-logo-downloads">${versions
             .map(
               (v) =>
-                `<a class="btn small" href="${esc(v.downloadUrl)}" download title="${esc(v.fileName)} · ${fmtBytes(v.sizeBytes)}">${icon("download")} ${esc(
-                  v.extension.toUpperCase()
+                `<a class="btn small" href="${esc(v.downloadUrl)}" download title="${esc(formatTitle(v.extension))} · ${esc(v.fileName)} · ${fmtBytes(v.sizeBytes)}">${icon("download")} ${esc(
+                  formatName(v.extension)
                 )}</a>`
             )
             .join("")}</span>
