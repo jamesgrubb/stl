@@ -597,3 +597,26 @@ body.has-admin-bar main { padding-bottom: 88px; }
 .qitem .dupe small { color: var(--text-muted); }
 .qitem .dupe.checking { background: none; border-color: transparent; padding: 0; color: var(--text-faint); }
 .qitem .dupe.kept { background: none; border-style: dashed; color: var(--text-muted); }
+
+/* ---------- Pending approval ---------- */
+/* A diagonal band across the preview; sized from the preview itself so it suits a 40px thumb and the big stage. */
+.preview, .hero-logo-art { position: relative; }
+.watermark {
+  position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: hidden;
+  display: grid; place-items: center; container-type: size;
+  background: repeating-linear-gradient(-30deg, transparent 0 22px, rgba(255, 180, 0, .07) 22px 44px);
+}
+.watermark span {
+  transform: rotate(-30deg); white-space: nowrap;
+  padding: .35em 200%; /* the band runs off both edges */
+  font: 800 clamp(6px, 9cqmin, 44px)/1 var(--font-display, system-ui); letter-spacing: .08em; text-transform: uppercase;
+  color: #1a1200; background: rgba(255, 190, 40, .88); box-shadow: 0 0 0 1px rgba(0, 0, 0, .25);
+}
+.pending-note {
+  display: flex; gap: 10px; align-items: center; margin: 0 0 16px; padding: 10px 12px; border-radius: var(--radius-sm, 8px);
+  background: rgba(255, 190, 40, .12); border: 1px solid rgba(255, 190, 40, .45); color: var(--text); font-size: 14px;
+}
+.pending-note svg { flex: none; color: #ffbe28; }
+.pending-note span { flex: 1; }
+.badge.pending-badge { color: #ffbe28; border-color: rgba(255, 190, 40, .5); }
+.check-row { display: flex; gap: 8px; align-items: center; font-size: 14px; cursor: pointer; }

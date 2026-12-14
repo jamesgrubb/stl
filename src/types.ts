@@ -33,6 +33,7 @@ export interface AssetRow {
   brand?: string;
   use_on?: string | null; // light | dark | any
   content_hash?: string | null; // see src/fingerprint.ts
+  pending?: number; // 1 = waiting for approval (shown watermarked)
   uses_count?: number; // layouts: how many assets it uses
   tags?: string | null; // comma-joined, from GROUP_CONCAT
 }

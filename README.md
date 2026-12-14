@@ -306,3 +306,12 @@ Each brand tab shows its logo large beside the headline, on the background it's 
 - **Several shapes:** tag each shape `primary` (e.g. landscape and portrait) and they sit side by side at one height, up to three. Tag both the on-dark and on-light versions of a shape: the one that suits the page is shown. A file named with "landscape" or "portrait" gets that label.
 - Clicking the logo opens its details.
 - Brands with no logos yet show the headline on its own.
+
+## Pending approval
+
+Mark an asset **pending approval** while it's waiting for sign-off. The library shows it with a yellow "Pending approval" band across every preview (cards, details, hero), and a note in its details not to use it in final work.
+
+- **When uploading:** tick *Pending approval* above the queue and the whole batch goes in pending.
+- **In admin's asset list:** *Mark pending* / *Approve* on each row. *Edit* has the same switch.
+- **In the library, signed in:** *Mark pending* next to *Edit details*, and *Approve* in the note.
+- The watermark is on the previews only; the downloaded file is the original. `/api/assets?pending=1` lists what's waiting.

@@ -69,6 +69,11 @@
             <label>Tags added to every file in this batch</label>
             <div id="default-tags"></div>
           </div>
+          <div class="field">
+            <span class="label">Approval</span>
+            <label class="check-row"><input type="checkbox" id="default-pending"> Pending approval</label>
+            <small class="hint">The library shows these with a “Pending approval” watermark until you approve them.</small>
+          </div>
         </div>
 
         <div class="queue" id="queue"></div>
@@ -234,6 +239,11 @@
           <option value="any">Any background (brings its own, e.g. a pattern or photo)</option>
         </select>
         <small class="hint">The library's Light bg / Dark bg buttons show assets made for that background, plus “any”.</small>
+      </div>
+      <div class="field">
+        <span class="label">Approval</span>
+        <label class="check-row"><input type="checkbox" id="e-pending"> Pending approval</label>
+        <small class="hint">Shows a “Pending approval” watermark on the asset in the library. Untick to approve it.</small>
       </div>
       <div class="field"><label for="e-brand">Brand</label><select class="input" id="e-brand"></select><small class="hint">Change it to move the asset to another brand's library.</small></div>
       <div class="field">

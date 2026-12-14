@@ -381,6 +381,7 @@ async function uploadOne(item) {
       brand: brandId(),
       useOn: item.useOn || null,
       hash: item.hash || undefined,
+      pending: $("#default-pending").checked,
     },
   });
   item.assetId = init.id;
@@ -671,12 +672,13 @@ async function loadManage({ append = false } = {}) {
         .map(
           (a) => `<tr>
         <td><div class="thumb">${previewHtml(a, { bg: "checker" })}</div></td>
-        <td><a href="/?asset=${a.id}">${esc(a.title)}</a><br><span class="row-tags">${a.tags.map((t) => `<button type="button" class="row-tag" data-mtag="${esc(t)}" aria-pressed="${manageTags.includes(t)}" title="${manageTags.includes(t) ? `Stop filtering by #${esc(t)}` : `Filter by #${esc(t)} too`}">#${esc(t)}</button>`).join("")}</span></td>
+        <td><a href="/?asset=${a.id}">${esc(a.title)}</a>${a.pending ? ` <span class="badge pending-badge">Pending</span>` : ""}<br><span class="row-tags">${a.tags.map((t) => `<button type="button" class="row-tag" data-mtag="${esc(t)}" aria-pressed="${manageTags.includes(t)}" title="${manageTags.includes(t) ? `Stop filtering by #${esc(t)}` : `Filter by #${esc(t)} too`}">#${esc(t)}</button>`).join("")}</span></td>
         <td>${esc(meta.categories.find((c) => c.id === a.category)?.label ?? a.category)}</td>
         <td><span class="badge">${esc(a.extension || a.kind)}</span>${a.colorMode ? ` <span class="badge mode-${esc(a.colorMode)}">${esc(a.colorMode === "mixed" ? "RGB+CMYK" : a.colorMode === "gray" ? "Grey" : a.colorMode)}</span>` : ""}</td>
         <td class="num">${fmtBytes(a.sizeBytes)}</td>
         <td class="num">${fmtDate(a.createdAt)}</td>
         <td style="white-space:nowrap;text-align:right">
+          <button class="btn small" data-pending="${a.id}" aria-pressed="${!!a.pending}" title="${a.pending ? "Approve: remove the watermark" : "Mark as pending approval: watermark it in the library"}">${a.pending ? "Approve" : "Mark pending"}</button>
           <button class="btn small" data-edit="${a.id}">Edit</button>
           <button class="btn small danger" data-delete="${a.id}">Delete</button>
         </td></tr>`
@@ -698,8 +700,20 @@ $("#manage-more").addEventListener("click", () => {
 $("#manage").addEventListener("click", async (e) => {
   const b = e.target.closest("button");
   if (!b) return;
-  const a = manageAssets.find((x) => x.id === (b.dataset.edit || b.dataset.delete));
+  const a = manageAssets.find((x) => x.id === (b.dataset.edit || b.dataset.delete || b.dataset.pending));
   if (!a) return;
+  if (b.dataset.pending) {
+    b.disabled = true;
+    try {
+      await api(`/api/admin/assets/${a.id}`, { method: "PATCH", token, body: { pending: !a.pending } });
+      toast(a.pending ? `Approved “${a.title}”` : `“${a.title}” marked pending approval`);
+      loadManage();
+    } catch (err) {
+      b.disabled = false;
+      toast(err.message || "Couldn't change it");
+    }
+    return;
+  }
   if (b.dataset.delete) {
     if (!confirm(`Delete “${a.title}”? The file is removed from storage and cannot be recovered.`)) return;
     await api(`/api/admin/assets/${a.id}`, { method: "DELETE", token });
@@ -811,6 +825,7 @@ function openEdit(a) {
   editTags.value = a.tags;
   $("#e-mode").value = a.colorMode ?? "";
   $("#e-useon").value = a.useOn ?? "";
+  $("#e-pending").checked = !!a.pending;
   $("#e-brand").innerHTML = brandList.map((b) => `<option value="${esc(b.id)}" ${b.id === a.brand ? "selected" : ""}>${esc(b.name)}</option>`).join("");
   $("#e-preview").hidden = !["eps", "epsf", ...PDF_LIKE].includes(a.extension);
   $("#e-make-preview").textContent = `Make preview from the ${formatName(a.extension)} file`;
@@ -990,6 +1005,7 @@ $("#edit-dialog").addEventListener("close", async () => {
         category: $("#e-category").value,
         ...($("#e-brand").value && $("#e-brand").value !== editing.brand ? { brand: $("#e-brand").value } : {}),
         ...($("#e-useon").value !== (editing.useOn ?? "") ? { useOn: $("#e-useon").value || null } : {}),
+        ...($("#e-pending").checked !== !!editing.pending ? { pending: $("#e-pending").checked } : {}),
         tags: editTags.value,
         description: $("#e-desc").value,
         ...($("#e-mode").value !== (editing.colorMode ?? "") ? { colorMode: $("#e-mode").value } : {}),

@@ -70,6 +70,7 @@ const ICONS = {
   type: '<path d="M4 7V4h16v3M9 20h6M12 4v16"/>',
   box: '<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
   open: '<path d="M14 3h7v7M21 3l-9 9M19 14v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h6"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
 };
 
 export function icon(name, size = 18) {
@@ -83,6 +84,10 @@ export function isInlineImage(a) {
   return a.kind === "vector" ? a.extension === "svg" : a.kind === "image" && /^(png|jpe?g|webp|gif|avif)$/.test(a.extension);
 }
 
+/** "Pending approval" across a preview, for assets not signed off yet. */
+export const watermarkHtml = (a) =>
+  a?.pending ? `<span class="watermark" aria-label="Pending approval" role="img"><span>Pending approval</span></span>` : "";
+
 /** Small preview (card / table). */
 export function previewHtml(a, { bg = "checker" } = {}) {
   const src = a.thumbUrl || (isInlineImage(a) && (a.kind === "vector" || a.sizeBytes < 2_000_000) ? a.url : null);
@@ -91,7 +96,7 @@ export function previewHtml(a, { bg = "checker" } = {}) {
     ? `<img src="${esc(src)}" alt="" loading="lazy" decoding="async">`
     : `<span class="fileicon">${icon(KIND_ICON[a.kind] ?? "file", 36)}${esc(a.extension ? formatName(a.extension) : a.kind)}</span>`;
   const play = a.kind === "video" ? `<span class="play">${icon("play", 14)}</span>` : "";
-  return `<div class="${cls}">${inner}${play}</div>`;
+  return `<div class="${cls}">${inner}${play}${watermarkHtml(a)}</div>`;
 }
 
 /* ---------- Light artwork on the transparency checkerboard ---------- */

@@ -1,5 +1,5 @@
 import { registerLibraryTools } from "./webmcp.js";
-import { $, api, applyBrandChrome, brandId, brandReady, checkedAdminToken, clearAdminToken, contrastText, copy, esc, fetchBrand, fmtBytes, fmtDate, fmtDuration, formatName, formatTitle, headlineHtml, icon, isInlineImage, KIND_LABELS, MODE_LABELS, MODE_SHORT, previewHtml, USE_ON, renderBrandTabs, withBrand } from "./common.js";
+import { $, api, applyBrandChrome, brandId, brandReady, checkedAdminToken, clearAdminToken, contrastText, copy, esc, fetchBrand, fmtBytes, fmtDate, fmtDuration, formatName, formatTitle, getAdminToken, headlineHtml, icon, isInlineImage, KIND_LABELS, MODE_LABELS, MODE_SHORT, previewHtml, toast, USE_ON, watermarkHtml, renderBrandTabs, withBrand } from "./common.js";
 
 const state = {
   q: "",
@@ -195,10 +195,10 @@ function renderGrid() {
 function stageHtml(a) {
   const bg = a.kind === "video" ? "dark" : state.bg;
   if (a.kind === "video")
-    return `<div class="preview stage dark"><video src="${esc(a.url)}" controls playsinline preload="metadata" ${a.thumbUrl ? `poster="${esc(a.thumbUrl)}"` : ""}></video></div>`;
-  if (a.kind === "audio") return `<div class="preview stage ${bg}"><audio src="${esc(a.url)}" controls preload="metadata"></audio></div>`;
+    return `<div class="preview stage dark"><video src="${esc(a.url)}" controls playsinline preload="metadata" ${a.thumbUrl ? `poster="${esc(a.thumbUrl)}"` : ""}></video>${watermarkHtml(a)}</div>`;
+  if (a.kind === "audio") return `<div class="preview stage ${bg}"><audio src="${esc(a.url)}" controls preload="metadata"></audio>${watermarkHtml(a)}</div>`;
   if (isInlineImage(a) || a.thumbUrl)
-    return `<div class="preview stage ${bg}" id="stage"><img src="${esc(isInlineImage(a) ? a.url : a.thumbUrl)}" alt="${esc(a.title)}"></div>`;
+    return `<div class="preview stage ${bg}" id="stage"><img src="${esc(isInlineImage(a) ? a.url : a.thumbUrl)}" alt="${esc(a.title)}">${watermarkHtml(a)}</div>`;
   return `<div class="stage">${previewHtml(a, { bg })}</div>`;
 }
 
@@ -225,11 +225,19 @@ async function openAsset(id, { push = true } = {}) {
       </header>
       ${stageHtml(a)}
       <div class="content">
+        ${
+          a.pending
+            ? `<p class="pending-note">${icon("clock", 18)}<span><strong>Pending approval.</strong> This hasn't been signed off yet, so don't use it in final work.</span>${
+                state.isAdmin ? `<button type="button" class="btn small" data-approve="${esc(a.id)}">Approve</button>` : ""
+              }</p>`
+            : ""
+        }
         <div class="actions">
           <a class="btn primary" href="${esc(a.downloadUrl)}" download title="${esc(formatTitle(a.extension))}">${icon("download")} Download ${esc(formatName(a.extension))} · ${fmtBytes(a.sizeBytes)}</a>
           <button class="btn" data-copy="${esc(abs)}">${icon("link")} Copy link</button>
           <a class="btn" href="${esc(a.url)}" target="_blank" rel="noopener">${icon("open")} Open</a>
           ${state.isAdmin ? `<a class="btn" href="/admin.html?edit=${encodeURIComponent(a.id)}">Edit details</a>` : ""}
+          ${state.isAdmin && !a.pending ? `<button type="button" class="btn" data-mark-pending="${esc(a.id)}" title="Watermark it in the library until it's approved">Mark pending</button>` : ""}
           ${
             a.kind !== "video" && a.kind !== "audio" && (isInlineImage(a) || a.thumbUrl)
               ? `<div class="seg" role="group" aria-label="Preview background">${["checker", "light", "dark"]
@@ -301,6 +309,22 @@ function closeAsset({ push = true } = {}) {
   document.querySelector(`.card[data-id="${CSS.escape(id)}"]`)?.focus();
 }
 
+/* ---------- Approval ---------- */
+async function setPending(id, pending, btn) {
+  btn.disabled = true;
+  try {
+    await api(`/api/admin/assets/${encodeURIComponent(id)}`, { method: "PATCH", token: getAdminToken(), body: { pending } });
+  } catch (err) {
+    btn.disabled = false;
+    return toast(err.message || "Couldn't change it");
+  }
+  toast(pending ? "Marked pending approval" : "Approved");
+  const i = assets.findIndex((x) => x.id === id);
+  if (i !== -1) assets[i] = { ...assets[i], pending };
+  await load();
+  openAsset(id, { push: false });
+}
+
 /* ---------- Hero logo ---------- */
 /** File name without what differs between versions of one design (matches versionStem on the server). */
 const versionStem = (n) =>
@@ -363,7 +387,7 @@ async function renderHeroLogo(brand) {
       const title = pick.tags.includes("primary") ? (label ? `Primary logo · ${label}` : "Primary logo") : "Logo";
       return `<div class="hero-logo-item">
         <a class="hero-logo-art ${bg}" href="/?asset=${encodeURIComponent(pick.id)}" data-open-asset="${esc(pick.id)}" title="${esc(pick.title)}">
-          <img src="${esc(src)}" alt="${esc(brand.name)} ${esc(label.toLowerCase() || "logo")}${label ? " logo" : ""}">
+          <img src="${esc(src)}" alt="${esc(brand.name)} ${esc(label.toLowerCase() || "logo")}${label ? " logo" : ""}">${watermarkHtml(pick)}
         </a>
         <figcaption>
           <span class="hero-logo-label">${esc(title)}${pick.useOn === "dark" ? " · dark backgrounds" : pick.useOn === "light" ? " · light backgrounds" : ""}</span>
@@ -481,6 +505,7 @@ document.addEventListener("click", (e) => {
     e.preventDefault();
     return openAsset(t.dataset.openAsset);
   }
+  if (t.dataset.approve || t.dataset.markPending) return setPending(t.dataset.approve || t.dataset.markPending, !t.dataset.approve, t);
   if (t.hasAttribute("data-close")) return closeAsset();
   if (t.dataset.copy) return copy(t.dataset.copy);
   if (t.dataset.bg) return setOn(t.dataset.bg);

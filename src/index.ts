@@ -74,6 +74,8 @@ app.get("/api/assets", async (c) => {
   // on=light|dark: assets made for that background, plus those that bring their own ("any").
   const on = c.req.query("on");
   if (on === "light" || on === "dark") (where.push("a.use_on IN (?, 'any')"), params.push(on));
+  const pendingQ = c.req.query("pending");
+  if (pendingQ === "1" || pendingQ === "0") where.push(`a.pending = ${pendingQ}`);
   if (kind) (where.push("a.kind = ?"), params.push(kind));
   if (category) (where.push("a.category = ?"), params.push(category));
   // RGB files are for screens and CMYK for print, so mode=screen / mode=print work too.
@@ -224,6 +226,7 @@ admin.post("/uploads", async (c) => {
     brand?: string;
     useOn?: string | null;
     hash?: string;
+    pending?: boolean;
   }>();
 
   const brand = await resolveBrandId(c.env, body.brand);
@@ -250,8 +253,8 @@ admin.post("/uploads", async (c) => {
   await c.env.DB.batch([
     c.env.DB.prepare(
       `INSERT INTO assets (id, title, description, category, kind, file_key, file_name, mime_type,
-         size_bytes, width, height, duration_seconds, status, upload_id, ext, brand, use_on, content_hash)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'uploading', ?, ?, ?, ?, ?)`
+         size_bytes, width, height, duration_seconds, status, upload_id, ext, brand, use_on, content_hash, pending)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'uploading', ?, ?, ?, ?, ?, ?)`
     ).bind(
       id,
       (body.title?.trim() || titleFromFileName(fileName)).slice(0, 200),
@@ -269,7 +272,8 @@ admin.post("/uploads", async (c) => {
       extOf(fileName).slice(0, 12),
       brand,
       body.useOn === undefined ? guessUseOn(fileName) : useOnOrNull(body.useOn),
-      typeof body.hash === "string" && FINGERPRINT.test(body.hash) ? body.hash : null
+      typeof body.hash === "string" && FINGERPRINT.test(body.hash) ? body.hash : null,
+      body.pending === true ? 1 : 0
     ),
     ...tagInserts(c.env.DB, id, tags),
   ]);
@@ -340,7 +344,7 @@ admin.put("/assets/:id/thumbnail", async (c) => {
 admin.patch("/assets/:id", async (c) => {
   const row = await getAsset(c.env, c.req.param("id"));
   if (!row) return c.json({ error: "Not found" }, 404);
-  const body = await c.req.json<{ title?: string; description?: string; category?: string; tags?: string[] | string; colorMode?: string | null; brand?: string; useOn?: string | null; uses?: string[] }>();
+  const body = await c.req.json<{ title?: string; description?: string; category?: string; tags?: string[] | string; colorMode?: string | null; brand?: string; useOn?: string | null; uses?: string[]; pending?: boolean }>();
 
   const title = body.title !== undefined ? body.title.trim().slice(0, 200) || row.title : row.title;
   const description = body.description !== undefined ? body.description.slice(0, 4000) : row.description;
@@ -354,6 +358,7 @@ admin.patch("/assets/:id", async (c) => {
     if (body.useOn && !USE_ON.includes(body.useOn as UseOn)) return c.json({ error: `useOn must be one of ${USE_ON.join(", ")} or empty` }, 400);
     stmts.push(c.env.DB.prepare(`UPDATE assets SET use_on=? WHERE id=?`).bind(useOnOrNull(body.useOn), row.id));
   }
+  if (body.pending !== undefined) stmts.push(c.env.DB.prepare(`UPDATE assets SET pending=? WHERE id=?`).bind(body.pending ? 1 : 0, row.id));
   if (body.uses !== undefined) {
     // Layouts: the assets this one is built from, in order. Replaces the whole list.
     if (!Array.isArray(body.uses) || body.uses.length > 60) return c.json({ error: "uses must be a list of up to 60 asset ids" }, 400);
@@ -642,6 +647,7 @@ function present(row: AssetRow) {
     extension: row.ext || extOf(row.file_name),
     colorMode: row.color_mode ?? null,
     useOn: row.use_on ?? null,
+    pending: !!row.pending,
     usesCount: row.uses_count ?? undefined,
     mimeType: row.mime_type,
     sizeBytes: row.size_bytes,
