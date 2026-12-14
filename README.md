@@ -314,4 +314,6 @@ Mark an asset **pending approval** while it's waiting for sign-off. The library 
 - **When uploading:** tick *Pending approval* above the queue and the whole batch goes in pending.
 - **In admin's asset list:** *Mark pending* / *Approve* on each row. *Edit* has the same switch.
 - **In the library, signed in:** *Mark pending* next to *Edit details*, and *Approve* in the note.
-- The watermark is on the previews only; the downloaded file is the original. `/api/assets?pending=1` lists what's waiting.
+- **Downloads are locked** until it's approved. Visitors get *Download watermarked PNG* instead: the image with "Pending approval" burned in (the preview image for Illustrator, EPS, PDF and video). The original file answers 403 to anyone not signed in.
+- **Admins** signed in to the library can still download the original (*Download … (admin)*).
+- `/api/assets?pending=1` lists what's waiting.

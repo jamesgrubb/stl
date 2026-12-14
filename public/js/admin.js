@@ -977,12 +977,12 @@ $("#e-make-preview").addEventListener("click", async () => {
   note.textContent = "Reading the file…";
   try {
     const read = async (offset, length) => {
-      const res = await fetch(a.url, { headers: { Range: `bytes=${offset}-${offset + length - 1}` } });
+      const res = await fetch(a.url, { headers: { Range: `bytes=${offset}-${offset + length - 1}`, Authorization: `Bearer ${token}` } });
       if (!res.ok) throw new Error(`Couldn't read the file (${res.status})`);
       return new Uint8Array(await res.arrayBuffer());
     };
     const p = PDF_LIKE.includes(a.extension)
-      ? await pdfThumb({ url: new URL(a.url, location.origin).href }, { xmpBytes: await read(0, Math.min(a.sizeBytes, 4 * 1024 * 1024)) })
+      ? await pdfThumb({ url: new URL(a.url, location.origin).href, headers: { Authorization: `Bearer ${token}` } }, { xmpBytes: await read(0, Math.min(a.sizeBytes, 4 * 1024 * 1024)) })
       : await epsPreview(read, a.sizeBytes);
     if (!p) return (note.textContent = PDF_LIKE.includes(a.extension) ? NO_AI_PREVIEW : NO_EPS_PREVIEW);
     const blob = await drawThumb(p.canvas, p.canvas.width, p.canvas.height);

@@ -21,6 +21,14 @@ export const requireAdmin: MiddlewareHandler<AppEnv> = async (c, next) => {
   await next();
 };
 
+/** True when the request carries the admin token (for routes that are public but give admins more). */
+export async function isAdminRequest(c: { env: { ADMIN_TOKEN?: string }; req: { header(name: string): string | undefined } }): Promise<boolean> {
+  const expected = c.env.ADMIN_TOKEN;
+  const header = c.req.header("Authorization") ?? "";
+  if (!expected || !header.startsWith("Bearer ")) return false;
+  return tokensMatch(header.slice(7), expected);
+}
+
 async function tokensMatch(a: string, b: string): Promise<boolean> {
   // Hash both so the comparison is fixed-length, then compare in constant time.
   const [ha, hb] = await Promise.all([

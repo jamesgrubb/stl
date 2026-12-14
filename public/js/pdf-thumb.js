@@ -31,7 +31,7 @@ export async function pdfThumb(source, { maxSize = 1200, xmpBytes } = {}) {
 async function renderFirstPage(source, maxSize) {
   const { getDocument } = await pdfjs();
   const task = getDocument({
-    ...(source.url ? { url: source.url, disableAutoFetch: true, disableStream: true } : { data: source.data.slice() }),
+    ...(source.url ? { url: source.url, httpHeaders: source.headers, disableAutoFetch: true, disableStream: true } : { data: source.data.slice() }),
     isEvalSupported: false,
     enableXfa: false,
     stopAtErrors: false,

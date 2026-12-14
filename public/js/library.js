@@ -194,6 +194,8 @@ function renderGrid() {
 /* ---------- Detail drawer ---------- */
 function stageHtml(a) {
   const bg = a.kind === "video" ? "dark" : state.bg;
+  if (a.kind === "video" && a.pending && !state.isAdmin && a.thumbUrl)
+    return `<div class="preview stage dark"><img src="${esc(a.thumbUrl)}" alt="${esc(a.title)}">${watermarkHtml(a)}</div>`;
   if (a.kind === "video")
     return `<div class="preview stage dark"><video src="${esc(a.url)}" controls playsinline preload="metadata" ${a.thumbUrl ? `poster="${esc(a.thumbUrl)}"` : ""}></video>${watermarkHtml(a)}</div>`;
   if (a.kind === "audio") return `<div class="preview stage ${bg}"><audio src="${esc(a.url)}" controls preload="metadata"></audio>${watermarkHtml(a)}</div>`;
@@ -227,15 +229,28 @@ async function openAsset(id, { push = true } = {}) {
       <div class="content">
         ${
           a.pending
-            ? `<p class="pending-note">${icon("clock", 18)}<span><strong>Pending approval.</strong> This hasn't been signed off yet, so don't use it in final work.</span>${
+            ? `<p class="pending-note">${icon("clock", 18)}<span><strong>Pending approval.</strong> This hasn't been signed off yet, so the original can't be downloaded until it's approved. You can download a watermarked PNG to preview it.</span>${
                 state.isAdmin ? `<button type="button" class="btn small" data-approve="${esc(a.id)}">Approve</button>` : ""
               }</p>`
             : ""
         }
         <div class="actions">
-          <a class="btn primary" href="${esc(a.downloadUrl)}" download title="${esc(formatTitle(a.extension))}">${icon("download")} Download ${esc(formatName(a.extension))} · ${fmtBytes(a.sizeBytes)}</a>
+          ${
+            !a.pending
+              ? `<a class="btn primary" href="${esc(a.downloadUrl)}" download title="${esc(formatTitle(a.extension))}">${icon("download")} Download ${esc(formatName(a.extension))} · ${fmtBytes(a.sizeBytes)}</a>`
+              : state.isAdmin
+                ? `<button type="button" class="btn primary" data-admin-download="${esc(a.id)}" title="Only admins can download it until it's approved">${icon("download")} Download ${esc(formatName(a.extension))} · ${fmtBytes(a.sizeBytes)} (admin)</button>`
+                : ""
+          }
+          ${
+            a.pending && (isInlineImage(a) || a.thumbUrl)
+              ? `<button type="button" class="btn${state.isAdmin ? "" : " primary"}" data-watermarked="${esc(a.id)}" title="A PNG with “Pending approval” across it. The original opens once it's approved.">${icon("download")} Download watermarked PNG</button>`
+              : a.pending && !state.isAdmin
+                ? `<button type="button" class="btn primary" disabled title="Downloads open once it's approved">${icon("clock")} Download available after approval</button>`
+                : ""
+          }
           <button class="btn" data-copy="${esc(abs)}">${icon("link")} Copy link</button>
-          <a class="btn" href="${esc(a.url)}" target="_blank" rel="noopener">${icon("open")} Open</a>
+          ${a.pending ? "" : `<a class="btn" href="${esc(a.url)}" target="_blank" rel="noopener">${icon("open")} Open</a>`}
           ${state.isAdmin ? `<a class="btn" href="/admin.html?edit=${encodeURIComponent(a.id)}">Edit details</a>` : ""}
           ${state.isAdmin && !a.pending ? `<button type="button" class="btn" data-mark-pending="${esc(a.id)}" title="Watermark it in the library until it's approved">Mark pending</button>` : ""}
           ${
@@ -325,6 +340,95 @@ async function setPending(id, pending, btn) {
   openAsset(id, { push: false });
 }
 
+/** A PNG of a pending asset with "Pending approval" burned in: the image itself, or its preview for other formats. */
+async function watermarkedDownload(id, btn) {
+  const a = assets.find((x) => x.id === id) ?? (await api(`/api/assets/${encodeURIComponent(id)}`));
+  const label = btn.innerHTML;
+  btn.disabled = true;
+  btn.textContent = "Making PNG…";
+  try {
+    const img = new Image();
+    img.decoding = "async";
+    img.src = isInlineImage(a) ? a.url : a.thumbUrl;
+    await img.decode();
+    let w = img.naturalWidth || 2000, h = img.naturalHeight || 2000;
+    const scale = Math.min(1, 4000 / Math.max(w, h)) * (a.kind === "vector" && Math.max(w, h) < 2000 ? 2000 / Math.max(w, h) : 1);
+    w = Math.round(w * scale);
+    h = Math.round(h * scale);
+    const canvas = Object.assign(document.createElement("canvas"), { width: w, height: h });
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(img, 0, 0, w, h);
+    stampWatermark(ctx, w, h);
+    const blob = await new Promise((ok) => canvas.toBlob(ok, "image/png"));
+    if (!blob) throw new Error("Couldn't make the PNG");
+    const url = URL.createObjectURL(blob);
+    const link = Object.assign(document.createElement("a"), { href: url, download: `${a.fileName.replace(/\.[^.]+$/, "")}-PENDING-APPROVAL.png` });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  } catch (err) {
+    toast(err.message || "Couldn't make the PNG");
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = label;
+  }
+}
+
+/** Faint repeated "PENDING APPROVAL" over the whole image, plus a solid band through the middle: hard to crop out. */
+function stampWatermark(ctx, w, h) {
+  const text = "PENDING APPROVAL";
+  const diag = Math.hypot(w, h);
+  const size = Math.max(14, Math.round(Math.min(w, h) / 9));
+  ctx.save();
+  ctx.translate(w / 2, h / 2);
+  ctx.rotate(-Math.PI / 6);
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  // Tiled, semi-transparent text everywhere.
+  const small = Math.round(size * 0.45);
+  ctx.font = `800 ${small}px system-ui, sans-serif`;
+  const step = ctx.measureText(text).width + small * 2;
+  for (let y = -diag / 2; y < diag / 2; y += small * 3.2)
+    for (let x = -diag / 2 + ((y / (small * 3.2)) % 2 ? step / 2 : 0); x < diag / 2; x += step) {
+      ctx.fillStyle = "rgba(255, 190, 40, .28)";
+      ctx.strokeStyle = "rgba(0, 0, 0, .18)";
+      ctx.lineWidth = Math.max(1, small / 20);
+      ctx.strokeText(text, x, y);
+      ctx.fillText(text, x, y);
+    }
+  // The main band.
+  ctx.font = `800 ${size}px system-ui, sans-serif`;
+  ctx.fillStyle = "rgba(255, 190, 40, .9)";
+  ctx.fillRect(-diag, -size * 0.75, diag * 2, size * 1.5);
+  ctx.fillStyle = "#1a1200";
+  ctx.fillText(text, 0, size * 0.05);
+  ctx.restore();
+}
+
+/** Admins can download a pending asset: fetched with the token (a plain link can't send it), then saved. */
+async function adminDownload(id, btn) {
+  const a = assets.find((x) => x.id === id) ?? (await api(`/api/assets/${encodeURIComponent(id)}`));
+  const label = btn.innerHTML;
+  btn.disabled = true;
+  btn.textContent = "Downloading…";
+  try {
+    const res = await fetch(a.downloadUrl, { headers: { Authorization: `Bearer ${getAdminToken()}` } });
+    if (!res.ok) throw new Error(res.status === 403 ? "Sign in again to download it" : `Download failed (${res.status})`);
+    const url = URL.createObjectURL(await res.blob());
+    const link = Object.assign(document.createElement("a"), { href: url, download: a.fileName });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = label;
+  }
+}
+
 /* ---------- Hero logo ---------- */
 /** File name without what differs between versions of one design (matches versionStem on the server). */
 const versionStem = (n) =>
@@ -378,7 +482,7 @@ async function renderHeroLogo(brand) {
     .map((pick, i) => {
       const stem = versionStem(pick.fileName);
       const versions = assets
-        .filter((a) => versionStem(a.fileName) === stem)
+        .filter((a) => versionStem(a.fileName) === stem && !a.pending)
         .sort((x, y) => rank(x.extension) - rank(y.extension) || x.sizeBytes - y.sizeBytes);
       const src = pick.kind === "vector" && isInlineImage(pick) ? pick.url : pick.thumbUrl || pick.url;
       const bg = pick.useOn === "dark" ? "dark" : pick.useOn === "light" ? "light" : "any";
@@ -505,6 +609,8 @@ document.addEventListener("click", (e) => {
     e.preventDefault();
     return openAsset(t.dataset.openAsset);
   }
+  if (t.dataset.watermarked) return watermarkedDownload(t.dataset.watermarked, t);
+  if (t.dataset.adminDownload) return adminDownload(t.dataset.adminDownload, t);
   if (t.dataset.approve || t.dataset.markPending) return setPending(t.dataset.approve || t.dataset.markPending, !t.dataset.approve, t);
   if (t.hasAttribute("data-close")) return closeAsset();
   if (t.dataset.copy) return copy(t.dataset.copy);

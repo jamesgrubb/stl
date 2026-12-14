@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { brandAse, type AseModel } from "./ase";
-import { requireAdmin } from "./auth";
+import { isAdminRequest, requireAdmin } from "./auth";
 import { COLOUR_MODES, detectColourMode, HEAD_BYTES, TAIL_BYTES, wantsTail, type ColourMode } from "./colour-mode";
 import { BRAND_ID, brandCss, BrandError, listBrands, loadBrand, logoUrl, newBrand, placeholderLogo, resolveBrandId, saveBrand, slugify, validateBrand } from "./brand";
 import { FINGERPRINT, fingerprintObject } from "./fingerprint";
@@ -195,8 +195,15 @@ app.get("/files/:id/:name?", async (c) => {
   const row = await getAsset(c.env, c.req.param("id"));
   if (!row || row.status !== "ready") return c.notFound();
   const download = c.req.query("download") !== undefined;
+  if (row.pending && !(await isAdminRequest(c))) {
+    // Waiting for approval: no downloads. Images can still be looked at (the library's watermarked preview).
+    const viewable = !download && (row.kind === "image" || (row.kind === "vector" && extOf(row.file_name) === "svg"));
+    if (!viewable)
+      return c.text("This asset is pending approval, so it can't be downloaded yet.", 403, { "Cache-Control": "no-store" });
+    return serveObject(c.req.raw, c.env, row.file_key, { cache: "no-store", contentType: row.mime_type });
+  }
   return serveObject(c.req.raw, c.env, row.file_key, {
-    cache: "public, max-age=3600",
+    cache: row.pending ? "private, no-store" : "public, max-age=3600",
     contentType: row.mime_type,
     disposition: download ? contentDisposition(row.file_name) : undefined,
   });

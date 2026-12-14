@@ -133,7 +133,7 @@ const searchAssetsTool = tool({
         durationSeconds: a.durationSeconds,
         tags: a.tags,
         url: abs(a.url),
-        downloadUrl: abs(a.downloadUrl),
+        ...(a.pending ? { pending: true, downloadUrl: null, note: "Pending approval: not downloadable until approved." } : { downloadUrl: abs(a.downloadUrl) }),
       })),
     });
   },
